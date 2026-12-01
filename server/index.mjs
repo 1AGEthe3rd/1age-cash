@@ -8,7 +8,7 @@
 import express from 'express';
 import pg from 'pg';
 import Stripe from 'stripe';
-import { identityConfig, createIdentityVerifier } from './identity.mjs';
+import { identityConfig, createIdentityVerifier, hasScope } from './identity.mjs';
 import { randomUUID } from 'node:crypto';
 import {
   TEST_MAX_OUTSTANDING_MINOR, availableMinor,
@@ -56,12 +56,20 @@ async function identity(req, res, next) {
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : null;
   if (!token) return errorResponse(res, 401, 'Secure 1AGE sign-in required.');
   try {
-    req.ownerId = await verifyIdentity(token);
+    req.identity = await verifyIdentity(token);
+    req.ownerId = req.identity.ownerId;
     next();
   } catch {
     errorResponse(res, 401, 'Invalid or expired secure identity.');
   }
 }
+function requireScope(scope) {
+  return (req, res, next) => {
+    if (!hasScope(req.identity, scope)) return errorResponse(res, 403, 'Permission denied.');
+    next();
+  };
+}
+
 async function account(ownerId, client = pool) {
   await client.query(
     'INSERT INTO cash_accounts(owner_id) VALUES($1) ON CONFLICT (owner_id) DO NOTHING',
@@ -78,7 +86,7 @@ app.get('/api/cash/identity-config', (req, res) => {
   res.json({enabled:true, issuer:authConfig.issuer, clientId:browserClient});
 });
 
-app.get('/api/cash/me', identity, async (req, res) => {
+app.get('/api/cash/me', identity, requireScope('cash:read'), async (req, res) => {
   try {
     const current = await account(req.ownerId);
     const history = await pool.query(
@@ -110,7 +118,7 @@ app.get('/api/cash/catalog', (req, res) => {
 
 // Return evidence of existing internal entitlements only; no external game
 // claims or purchase fulfilment should rely on client-visible flags alone.
-app.get('/api/cash/entitlements', identity, async (req, res) => {
+app.get('/api/cash/entitlements', identity, requireScope('cash:read'), async (req, res) => {
   try {
     const rows = await pool.query(
       'SELECT sku,app,granted_at FROM cash_entitlements WHERE owner_id=$1 ORDER BY granted_at DESC LIMIT 100',
@@ -123,7 +131,7 @@ app.get('/api/cash/entitlements', identity, async (req, res) => {
   }
 });
 
-app.post('/api/cash/redeem', json, identity, async (req, res) => {
+app.post('/api/cash/redeem', json, identity, requireScope('cash:redeem'), async (req, res) => {
   if (!redemptionEnabled || !redemptionCatalog.length) {
     return errorResponse(res, 503, 'Cash redemptions are not enabled.');
   }
@@ -142,7 +150,7 @@ app.post('/api/cash/redeem', json, identity, async (req, res) => {
   }
 });
 
-app.post('/api/cash/checkout', json, identity, async (req, res) => {
+app.post('/api/cash/checkout', json, identity, requireScope('cash:checkout'), async (req, res) => {
   if (!checkoutEnabled || !stripe) return errorResponse(res, 503, 'Sandbox checkout is not enabled.');
   let amountCents, requestKey;
   try {
