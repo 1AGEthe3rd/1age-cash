@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPair, SignJWT } from 'jose';
-import { identityConfig, createIdentityVerifier } from '../identity.mjs';
+import { identityConfig, createIdentityVerifier, hasScope } from '../identity.mjs';
 
 const config = identityConfig({ AUTH_ISSUER:'https://id.example.test/realm/1age',
   AUTH_AUDIENCE:'cash-api', AUTH_JWKS_URL:'https://id.example.test/jwks' });
@@ -18,10 +18,19 @@ test('signed short-lived Cash tokens only; isolate owners and reject bad claims'
   const foreign = await generateKeyPair('RS256');
   const verify = createIdentityVerifier(config, publicKey);
   const now = Math.floor(Date.now()/1000);
-  const valid = {iss:config.issuer,aud:config.audience,sub:'account-001',iat:now,exp:now+300};
+  const valid = {iss:config.issuer,aud:config.audience,sub:'account-001',iat:now,exp:now+300,scope:'cash:read cash:checkout cash:redeem'};
   const sign = (claims,key=privateKey)=>new SignJWT(claims).setProtectedHeader({alg:'RS256'}).sign(key);
-  assert.equal(await verify(await sign(valid)), config.issuer+'#account-001');
-  assert.notEqual(await verify(await sign({...valid,sub:'account-002'})),config.issuer+'#account-001');
+  const verified = await verify(await sign(valid));
+  assert.equal(verified.ownerId, config.issuer+'#account-001');
+  assert.deepEqual(verified.scopes, ['cash:read','cash:checkout','cash:redeem']);
+  assert.equal(hasScope(verified,'cash:read'), true);
+  assert.equal(hasScope(verified,'cash:admin'), false);
+  const otherOwner = await verify(await sign({...valid,sub:'account-002'}));
+  assert.notEqual(otherOwner.ownerId,verified.ownerId);
+  const noScopes = await verify(await sign({...valid,scope:''}));
+  assert.deepEqual(noScopes.scopes, []);
+  assert.equal(hasScope(noScopes,'cash:read'), false);
+  await assert.rejects(async()=>verify(await sign({...valid,scope:'cash:read\\nadmin'})));
   for (const claims of [
     {...valid,iss:'https://other.example.test'}, {...valid,aud:'page-browser'},
     {...valid,sub:''}, {...valid,sub:'bad\nsubject'}, {...valid,exp:now-30,iat:now-60},
@@ -32,7 +41,7 @@ test('signed short-lived Cash tokens only; isolate owners and reject bad claims'
   await assert.rejects(async()=>verify(await sign(valid,foreign.privateKey)));
   await assert.rejects(()=>verify('not-a-token'));
   const cashBrowser = createIdentityVerifier({...config,browserClient:'1age-cash'},publicKey);
-  assert.equal(await cashBrowser(await sign({...valid,azp:'1age-cash',typ:'Bearer'})),config.issuer+'#account-001');
+  assert.equal((await cashBrowser(await sign({...valid,azp:'1age-cash',typ:'Bearer'}))).ownerId,config.issuer+'#account-001');
   await assert.rejects(async()=>cashBrowser(await sign({...valid,azp:'1age-page',typ:'Bearer'})));
   await assert.rejects(async()=>cashBrowser(await sign({...valid,azp:'1age-cash',typ:'ID'})));
 });
