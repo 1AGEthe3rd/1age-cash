@@ -16,6 +16,7 @@ import {
 } from './policy.mjs';
 import { parseCatalog } from './catalog.mjs';
 import { redeemCash, RedemptionError } from './redemption.mjs';
+import { attachTreasury } from './treasury.mjs';
 import { attachCashSite } from './static-site.mjs';
 
 const required = ['DATABASE_URL', 'AUTH_ISSUER', 'AUTH_AUDIENCE', 'AUTH_JWKS_URL'];
@@ -301,6 +302,7 @@ app.post('/api/cash/webhook', express.raw({ type: 'application/json', limit: '64
 
 // The same-origin Cash page can be served from a future HTTPS API host.
 // No DNS change occurs by adding these routes.
+attachTreasury(app, pool, process.env, authConfig, json);
 attachCashSite(app);
 
 const port = Number(process.env.PORT || 4242);
