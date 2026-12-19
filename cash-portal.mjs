@@ -139,23 +139,63 @@ function renderPanel(name) {
   } else if (name === 'add') {
     content.append(paragraph('Choose a one-time amount. Payment processing and credit issuance must be verified by the server.'));
     const options = [500, 1000, 2000];
+    // Store only a noncredential request ID and amount in this tab. The
+    // server scopes it to the signed-in account; no tokens are persisted.
+    const scope = state.account?.checkout_scope;
+    const storageKey = typeof scope === 'string' && /^[a-f0-9]{64}$/.test(scope)
+      ? 'oneage.cash.checkout.' + scope : null;
+    let pending = null, storageReady = false;
+    if (storageKey) {
+      try {
+        const saved = sessionStorage.getItem(storageKey);
+        if (saved) {
+          pending = JSON.parse(saved);
+          if (!options.includes(pending?.amount_cents) ||
+              !/^[a-f0-9-]{36}$/i.test(pending?.request_key || ''))
+            throw Error('Invalid saved checkout');
+        }
+        storageReady = true;
+      } catch { content.append(note('Checkout recovery storage is unavailable. Payment is disabled in this tab.')); }
+    }
+    if (pending) content.append(note('Resume your existing test checkout before choosing another amount.'));
     for (const cents of options) {
-      const button = textNode('button', 'Test $' + amount(cents) + ' · ' + amount(cents) + ' Cash', 'panel-action');
+      const button = textNode('button', (pending?.amount_cents === cents ? 'Resume test $' : 'Test $') + amount(cents) + ' · ' + amount(cents) + ' Cash', 'panel-action');
       button.style.margin = '0 8px 8px 0';
-      button.disabled = !state.connected || !state.checkoutEnabled || !!state.account?.suspended;
+      button.disabled = !state.connected || !state.checkoutEnabled || !storageReady ||
+        !!state.account?.suspended || (!!pending && pending.amount_cents !== cents);
       button.addEventListener('click', async () => {
-        if (state.busy || !state.checkoutEnabled) return;
+        if (state.busy || !state.checkoutEnabled || state.account?.checkout_scope !== scope) return;
         state.busy = true;
         button.disabled = true;
         try {
-          const result = await api('checkout', { amount_cents: cents, request_key: crypto.randomUUID() });
-          const target = new URL(result.url);
-          if (target.protocol !== 'https:' || !(target.hostname === 'checkout.stripe.com' || target.hostname.endsWith('.checkout.stripe.com'))) throw Error('Unexpected checkout destination');
-          window.location.assign(target.href);
+          const saved = sessionStorage.getItem(storageKey);
+          const request = saved ? JSON.parse(saved) : {amount_cents:cents,request_key:crypto.randomUUID()};
+          if (request.amount_cents !== cents) throw Error('Resume the original checkout amount first.');
+          sessionStorage.setItem(storageKey, JSON.stringify(request));
+          const result = await api('checkout', request);
+          if (state.account?.checkout_scope !== scope) throw Error('Account changed. Resume checkout after signing in again.');
+          if (result.test_mode !== true) throw Error('Unexpected checkout mode');
+          if (['paid','partially_refunded','refunded','expired'].includes(result.state)) {
+            sessionStorage.removeItem(storageKey);
+            await loadAccount();
+            renderPanel('add');
+            content.prepend(note(result.state === 'expired' ? 'The previous checkout expired. Choose an amount to start again.' : 'The original payment has been recorded. Your server balance has been refreshed.'));
+          } else if (result.state === 'processing') {
+            content.prepend(note('Payment is awaiting server verification. Resume this checkout to check again.'));
+          } else {
+            const target = new URL(result.url);
+            if (target.protocol !== 'https:' || target.hostname !== 'checkout.stripe.com') throw Error('Unexpected checkout destination');
+            window.location.assign(target.href);
+            return;
+          }
         } catch (error) {
-          content.prepend(note(error.message));
+          if (dialog.open && activePanel === 'add') {
+            renderPanel('add');
+            content.prepend(note(error.message));
+          }
+        } finally {
           state.busy = false;
-          button.disabled = false;
+          if (button.isConnected) button.disabled = false;
         }
       });
       content.append(button);
