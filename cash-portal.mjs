@@ -15,6 +15,17 @@ const stationDialog = document.querySelector('#cash-stations');
 const walletTrigger = document.querySelector('#cash-core-label');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const tabs = ['balance', 'add', 'activity', 'use'];
+const entryParams = new URLSearchParams(location.search);
+const accountOnly = entryParams.get('view') === 'account';
+const checkoutReturn = ['return','cancelled'].includes(entryParams.get('checkout'));
+const initialStation = checkoutReturn ? 'add' : tabs.includes(entryParams.get('station')) ? entryParams.get('station') : 'balance';
+const panelNav = document.querySelector('#cash-panel-nav');
+const panelButtons = [...panelNav.querySelectorAll('button')];
+document.body.classList.toggle('cash-account-only', accountOnly);
+let entryNotice = checkoutReturn ? (entryParams.get('checkout') === 'return'
+  ? 'Returned from Stripe. Only a verified server transaction can credit Cash. Resume your test checkout to check its status.'
+  : 'Checkout was closed. Resume your existing test checkout if you wish.') : '';
+
 const hologramMenu = document.querySelector('#oneage-hologram-menu');
 let panelTrigger = null, activePanel = 'balance', accountRevision = 0;
 let authState = 'loading';
@@ -94,6 +105,18 @@ function appendIdentityAction() {
   });
   content.append(button);
 }
+function appendRefresh() {
+  const button = textNode('button','Refresh account','panel-action cash-refresh');
+  button.type = 'button';
+  button.disabled = !window.OneAgeIdentity?.signedIn();
+  button.addEventListener('click',async()=>{
+    button.disabled = true;
+    const current = activePanel;
+    await loadAccount();
+    if (dialog.open && activePanel === current) renderPanel(current);
+  });
+  content.append(button);
+}
 function activate(name, open = true) {
   if (!tabs.includes(name)) name = 'balance';
   state.selected = name;
@@ -103,6 +126,8 @@ function activate(name, open = true) {
 }
 function renderPanel(name) {
   activePanel = name;
+  panelNav.hidden = !tabs.includes(name);
+  for (const button of panelButtons) button.setAttribute('aria-current',button.dataset.panelStation === name ? 'true':'false');
   title.textContent = ({balance:'Cash Balance',add:'Add Cash',activity:'Activity',use:'Use Cash',about:'About 1AGE Cash',menu:'1AGE'})[name] || '1AGE Cash';
   // Restore focus to the original scene control, even after switching from
   // the 1AGE hologram menu into its settings view while the dialog is open.
@@ -136,8 +161,11 @@ function renderPanel(name) {
     content.append(state.connected ? paragraph('Your balance is maintained by the secure server. Your transaction history is available in Activity.') : note('Sign in with your 1AGE account to see your server-maintained balance.'));
     if (state.account?.suspended) content.append(note('Spending and new credits are temporarily restricted pending review.'));
     appendIdentityAction();
+    appendRefresh();
   } else if (name === 'add') {
     content.append(paragraph('Choose a one-time amount. Payment processing and credit issuance must be verified by the server.'));
+    if (entryNotice) content.append(note(entryNotice));
+    if (!state.connected) appendIdentityAction();
     const options = [500, 1000, 2000];
     // Store only a noncredential request ID and amount in this tab. The
     // server scopes it to the signed-in account; no tokens are persisted.
@@ -177,11 +205,15 @@ function renderPanel(name) {
           if (result.test_mode !== true) throw Error('Unexpected checkout mode');
           if (['paid','partially_refunded','refunded','expired'].includes(result.state)) {
             sessionStorage.removeItem(storageKey);
+            entryNotice = '';
             await loadAccount();
-            renderPanel('add');
-            content.prepend(note(result.state === 'expired' ? 'The previous checkout expired. Choose an amount to start again.' : 'The original payment has been recorded. Your server balance has been refreshed.'));
+            if (dialog.open && activePanel === 'add') renderPanel('add');
+            if (dialog.open && activePanel === 'add') content.prepend(note(result.state === 'expired' ? 'The previous checkout expired. Choose an amount to start again.' : 'The original payment has been recorded. Your server balance has been refreshed.'));
           } else if (result.state === 'processing') {
-            content.prepend(note('Payment is awaiting server verification. Resume this checkout to check again.'));
+            if (dialog.open && activePanel === 'add') {
+              renderPanel('add');
+              content.prepend(note('Payment is awaiting server verification. Resume this checkout to check again.'));
+            }
           } else {
             const target = new URL(result.url);
             if (target.protocol !== 'https:' || target.hostname !== 'checkout.stripe.com') throw Error('Unexpected checkout destination');
@@ -202,25 +234,37 @@ function renderPanel(name) {
     }
     content.append(note(state.checkoutEnabled && state.connected ? 'Stripe sandbox only. No real cards or charges. Test credits cannot be spent as real value.' : 'Payment setup is not enabled on this site. The 3D interface is ready; secure account hosting, Stripe payment review, and webhooks must be completed first.'));
   } else if (name === 'activity') {
-    if (!state.account) content.append(note('Sign in to a secure Cash account to see actual transactions. No sample transactions are displayed as real.'));
+    if (!state.account) {
+      content.append(note('Sign in to a secure Cash account to see actual transactions. No sample transactions are displayed as real.'));
+      appendIdentityAction();
+    }
     else if (!state.account.transactions.length) content.append(paragraph('No transactions yet.'));
     else {
       const list = textNode('ul', undefined, 'panel-list');
       for (const event of state.account.transactions.slice(0, 20)) {
         const line = textNode('li');
-        line.append(textNode('span', String(event.reason || event.kind || 'Cash activity')));
+        const detail = textNode('span', String(event.reason || event.kind || 'Cash activity'));
+        const date = new Date(event.created_at);
+        if (event.created_at && Number.isFinite(date.getTime())) {
+          const stamp = textNode('time', date.toLocaleString(), 'cash-activity-time');
+          stamp.dateTime = date.toISOString();
+          detail.append(stamp);
+        }
+        line.append(detail);
         line.append(textNode('strong', (event.delta_minor > 0 ? '+' : '') + amount(event.delta_minor)));
         list.append(line);
       }
       content.append(list);
     }
+    appendRefresh();
   } else if (name === 'use') {
     content.append(paragraph('Redeem Cash for eligible first-party items. Prices and available items are controlled by the secure 1AGE Cash service, never by this page.'));
     const items = textNode('section', undefined, 'cash-redemption-list');
     items.setAttribute('aria-live', 'polite');
     content.append(items);
     if (!state.connected) {
-      items.append(note('A secure 1AGE account is required. Open Balance to sign in.'));
+      items.append(note('A secure 1AGE account is required.'));
+      appendIdentityAction();
     } else if (!state.redemptionEnabled) {
       items.append(note('Cash purchases are not enabled. There are no live items available to redeem.'));
     } else {
@@ -282,6 +326,7 @@ async function loadRedeemableItems(region) {
   }
 }
 
+panelButtons.forEach(button => button.addEventListener('click',()=>activate(button.dataset.panelStation)));
 hologramMenu?.addEventListener('click', () => renderPanel('menu'));
 document.querySelector('#close-panel').addEventListener('click', () => dialog.close());
 walletTrigger?.addEventListener('click', () => {
@@ -298,6 +343,7 @@ actions.forEach(button => button.addEventListener('click', () => {
 }));
 dialog.addEventListener('close', () => {
   hologramMenu?.setAttribute('aria-expanded','false');
+  if (accountOnly) { activate(state.selected); return; }
   panelTrigger?.focus({preventScroll:true});
 });
 document.addEventListener('keydown', event => {
@@ -322,7 +368,7 @@ function selectOffset(delta) {
  // all World resources or the rotating globe are fully ready.
 const worldFrame = document.querySelector('#oneage-world');
 const worldStatus = document.querySelector('#world-status');
-if (worldFrame && worldStatus) {
+if (!accountOnly && worldFrame && worldStatus) {
   worldFrame.addEventListener('load', () => {
     worldStatus.hidden = true;
   }, {once:true});
@@ -330,8 +376,9 @@ if (worldFrame && worldStatus) {
     worldStatus.textContent = '1AGE World could not load. Use Open World to visit the real environment.';
     worldStatus.hidden = false;
   });
+  worldFrame.src = worldFrame.dataset.worldSrc;
 }
-activate('balance', false);
+activate(initialStation, accountOnly || checkoutReturn || entryParams.has('station'));
 async function syncIdentity() {
   // Invalidate an in-flight balance request immediately when identity changes.
   ++accountRevision;
