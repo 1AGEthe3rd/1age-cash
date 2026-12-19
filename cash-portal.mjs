@@ -16,8 +16,21 @@ const walletTrigger = document.querySelector('#cash-core-label');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const tabs = ['balance', 'add', 'activity', 'use'];
 const entryParams = new URLSearchParams(location.search);
-const accountOnly = entryParams.get('view') === 'account';
+// Keep only allowlisted navigation preferences through Keycloak's existing
+// root callback; never store credentials or modify the registered redirect.
+const loginNavKey = 'oneage.cash.login-navigation';
+try {
+  const callback = new URLSearchParams(location.hash.slice(1));
+  const saved = sessionStorage.getItem(loginNavKey);
+  sessionStorage.removeItem(loginNavKey);
+  if (saved && callback.has('code') && callback.has('state')) {
+    const nav = JSON.parse(saved);
+    if (nav.view === 'account') entryParams.set('view','account');
+    if (tabs.includes(nav.station)) entryParams.set('station',nav.station);
+  }
+} catch { /* Navigation recovery is optional, not an authentication mechanism. */ }
 const checkoutReturn = ['return','cancelled'].includes(entryParams.get('checkout'));
+const accountOnly = entryParams.get('view') === 'account' || checkoutReturn;
 const initialStation = checkoutReturn ? 'add' : tabs.includes(entryParams.get('station')) ? entryParams.get('station') : 'balance';
 const panelNav = document.querySelector('#cash-panel-nav');
 const panelButtons = [...panelNav.querySelectorAll('button')];
@@ -99,7 +112,10 @@ function appendIdentityAction() {
     button.disabled = true;
     try {
       if (signed) await identity.logout();
-      else await identity.login();
+      else {
+        try { sessionStorage.setItem(loginNavKey,JSON.stringify({view:accountOnly?'account':'world',station:state.selected})); } catch {}
+        await identity.login();
+      }
     } catch { content.append(note('Unable to complete sign-in or sign-out. Try again.')); }
     finally { button.disabled = false; }
   });
@@ -328,7 +344,16 @@ async function loadRedeemableItems(region) {
 
 panelButtons.forEach(button => button.addEventListener('click',()=>activate(button.dataset.panelStation)));
 hologramMenu?.addEventListener('click', () => renderPanel('menu'));
-document.querySelector('#close-panel').addEventListener('click', () => dialog.close());
+const closePanel = document.querySelector('#close-panel');
+if (accountOnly) {
+  closePanel.textContent = 'Open World';
+  closePanel.setAttribute('aria-label','Return to the 3D Cash environment');
+  dialog.addEventListener('cancel',event=>event.preventDefault());
+}
+closePanel.addEventListener('click', () => {
+  if (accountOnly) location.assign(location.pathname);
+  else dialog.close();
+});
 walletTrigger?.addEventListener('click', () => {
   if (!stationDialog.open) stationDialog.showModal();
 });
@@ -347,7 +372,7 @@ dialog.addEventListener('close', () => {
   panelTrigger?.focus({preventScroll:true});
 });
 document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && dialog.open) dialog.close();
+  if (event.key === 'Escape' && dialog.open) { if (!accountOnly) dialog.close(); }
   else if (!dialog.open && !event.target.matches('input,textarea,button,a')) {
     if (event.key === 'ArrowLeft' && stationDialog?.open) selectOffset(-1);
     else if (event.key === 'ArrowRight' && stationDialog?.open) selectOffset(1);
