@@ -143,6 +143,8 @@ app.post('/api/cash/redeem', json, identity, async (req, res) => {
   }
 });
 
+// Resume the same server-owned order on retry; never generate a second
+// Stripe session for the same request key. Test payments only.
 app.post('/api/cash/checkout', json, identity, async (req, res) => {
   if (!checkoutEnabled || !stripe) return errorResponse(res, 503, 'Sandbox checkout is not enabled.');
   let amountCents, requestKey;
@@ -152,8 +154,7 @@ app.post('/api/cash/checkout', json, identity, async (req, res) => {
   } catch {
     return errorResponse(res, 400, 'Invalid test checkout request.');
   }
-  let client;
-  const orderId = randomUUID();
+  let client, order;
   try {
     client = await pool.connect();
     await client.query('BEGIN');
@@ -164,49 +165,86 @@ app.post('/api/cash/checkout', json, identity, async (req, res) => {
       await client.query('ROLLBACK');
       return errorResponse(res, 403, 'Account is restricted.');
     }
-    const reserved = await client.query(
-      "SELECT COALESCE(SUM(amount_cents),0) AS reserved FROM cash_orders WHERE owner_id=$1 AND state='pending' AND created_at>now()-interval '1 day'",
-      [req.ownerId]
+    const existing = await client.query(
+      'SELECT * FROM cash_orders WHERE owner_id=$1 AND request_key=$2',
+      [req.ownerId, requestKey]
     );
-    if (Number(current.balance_minor) + Number(reserved.rows[0].reserved) + amountCents > TEST_MAX_OUTSTANDING_MINOR) {
+    order = existing.rows[0];
+    if (order && order.amount_cents !== amountCents) {
       await client.query('ROLLBACK');
-      return errorResponse(res, 400, 'Sandbox Cash balance limit reached.');
+      return errorResponse(res, 409, 'Checkout request amount differs from the original.');
     }
-    const inserted = await client.query(
-      'INSERT INTO cash_orders(id,owner_id,request_key,amount_cents) VALUES($1,$2,$3,$4) ON CONFLICT(owner_id,request_key) DO NOTHING RETURNING id',
-      [orderId, req.ownerId, requestKey, amountCents]
-    );
-    if (!inserted.rowCount) {
-      await client.query('ROLLBACK');
-      return errorResponse(res, 409, 'Checkout request already exists. Refresh instead of retrying payment.');
+    if (!order) {
+      const reserved = await client.query(
+        "SELECT COALESCE(SUM(amount_cents),0) AS reserved FROM cash_orders WHERE owner_id=$1 AND state='pending' AND created_at>now()-interval '1 day'",
+        [req.ownerId]
+      );
+      if (Number(current.balance_minor) + Number(reserved.rows[0].reserved) + amountCents > TEST_MAX_OUTSTANDING_MINOR) {
+        await client.query('ROLLBACK');
+        return errorResponse(res, 400, 'Sandbox Cash balance limit reached.');
+      }
+      const inserted = await client.query(
+        'INSERT INTO cash_orders(id,owner_id,request_key,amount_cents) VALUES($1,$2,$3,$4) RETURNING *',
+        [randomUUID(), req.ownerId, requestKey, amountCents]
+      );
+      order = inserted.rows[0];
     }
     await client.query('COMMIT');
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
     console.error('cash checkout reservation error', error.message);
-    return errorResponse(res, 503, 'Unable to create test checkout.');
+    return errorResponse(res, 503, 'Unable to reserve test checkout. Retry the same request.');
   } finally { client?.release(); }
+  if (order.state !== 'pending') {
+    return res.json({order_id:order.id, state:order.state, test_mode:true});
+  }
   try {
-    const session = await stripe.checkout.sessions.create({
-      mode: 'payment',
-      payment_method_types: ['card'],
-      client_reference_id: orderId,
-      line_items: [{
-        price_data: {
-          currency: 'usd', unit_amount: amountCents,
-          product_data: { name: '1AGE Cash sandbox credits', description: 'Nonredeemable internal test credits; no real value.' }
-        },
-        quantity: 1
-      }],
-      metadata: { order_id: orderId, product: 'oneage_cash_test' },
-      success_url: process.env.CASH_PUBLIC_URL + '?checkout=return',
-      cancel_url: process.env.CASH_PUBLIC_URL + '?checkout=cancelled'
-    }, { idempotencyKey: 'cash_sandbox_' + orderId });
-    await pool.query('UPDATE cash_orders SET stripe_session_id=$1 WHERE id=$2', [session.id, orderId]);
-    res.json({ url: session.url, order_id: orderId, test_mode: true });
+    let session;
+    if (order.stripe_session_id) {
+      session = await stripe.checkout.sessions.retrieve(order.stripe_session_id);
+    } else {
+      // Fixed expiration from the database timestamp keeps retries identical
+      // and the session inside the existing one-day reservation window.
+      // Do not reuse an idempotency key after Stripe may have pruned it.
+      const created = Math.floor(new Date(order.created_at).getTime()/1000);
+      const age = Math.floor(Date.now()/1000)-created;
+      if (!Number.isSafeInteger(created) || age > 3600 || age < -60)
+        return errorResponse(res, 409, 'Checkout reservation requires review; no new payment was created.');
+      session = await stripe.checkout.sessions.create({
+        mode: 'payment',
+        payment_method_types: ['card'],
+        expires_at: created + 23*3600,
+        client_reference_id: order.id,
+        line_items: [{
+          price_data: {
+            currency: 'usd', unit_amount: amountCents,
+            product_data: { name: '1AGE Cash sandbox credits', description: 'Nonredeemable internal test credits; no real value.' }
+          },
+          quantity: 1
+        }],
+        metadata: { order_id: order.id, product: 'oneage_cash_test' },
+        success_url: process.env.CASH_PUBLIC_URL + '?checkout=return',
+        cancel_url: process.env.CASH_PUBLIC_URL + '?checkout=cancelled'
+      }, { idempotencyKey: 'cash_sandbox_' + order.id });
+      const saved = await pool.query(
+        'UPDATE cash_orders SET stripe_session_id=$1 WHERE id=$2 AND (stripe_session_id IS NULL OR stripe_session_id=$1) RETURNING id',
+        [session.id, order.id]
+      );
+      if (!saved.rowCount) throw Error('Checkout session conflict');
+    }
+    if (session.livemode !== false || session.client_reference_id !== order.id ||
+        session.metadata?.order_id !== order.id || session.metadata?.product !== 'oneage_cash_test' ||
+        session.mode !== 'payment' || session.currency !== 'usd' || session.amount_total !== amountCents)
+      throw Error('Checkout session mismatch');
+    if (session.status !== 'open' || session.payment_status === 'paid')
+      return res.json({order_id:order.id,state:session.status==='expired'?'expired':'processing',test_mode:true});
+    const url = new URL(session.url);
+    if (url.protocol !== 'https:' || url.hostname !== 'checkout.stripe.com')
+      throw Error('Unexpected checkout URL');
+    res.json({ url:session.url, order_id:order.id, state:'pending', test_mode:true });
   } catch (error) {
     console.error('stripe sandbox checkout error', error.message);
-    errorResponse(res, 503, 'Stripe test checkout is temporarily unavailable.');
+    errorResponse(res, 503, 'Stripe test checkout is temporarily unavailable. Retry the same request.');
   }
 });
 
