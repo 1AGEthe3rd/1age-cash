@@ -9,7 +9,7 @@ import express from 'express';
 import pg from 'pg';
 import Stripe from 'stripe';
 import { identityConfig, createIdentityVerifier } from './identity.mjs';
-import { randomUUID } from 'node:crypto';
+import { randomUUID, createHash } from 'node:crypto';
 import {
   TEST_MAX_OUTSTANDING_MINOR, availableMinor,
   validateTopupAmount, validateRequestKey, refundDifference
@@ -91,6 +91,7 @@ app.get('/api/cash/me', identity, async (req, res) => {
       suspended: current.frozen || Number(current.balance_minor) < 0,
       debt_minor: Math.max(0, -Number(current.balance_minor)),
       checkout_test_enabled: checkoutEnabled,
+      checkout_scope: createHash('sha256').update(req.ownerId).digest('hex'),
       redemption_enabled: redemptionEnabled && redemptionCatalog.length > 0,
       transactions: history.rows.map(row => ({
         delta_minor: Number(row.delta_minor), kind: row.kind,
@@ -208,6 +209,8 @@ app.post('/api/cash/checkout', json, identity, async (req, res) => {
       // Do not reuse an idempotency key after Stripe may have pruned it.
       const created = Math.floor(new Date(order.created_at).getTime()/1000);
       const age = Math.floor(Date.now()/1000)-created;
+      if (Number.isSafeInteger(created) && age >= 86400)
+        return res.json({order_id:order.id,state:'expired',test_mode:true});
       if (!Number.isSafeInteger(created) || age > 3600 || age < -60)
         return errorResponse(res, 409, 'Checkout reservation requires review; no new payment was created.');
       session = await stripe.checkout.sessions.create({
