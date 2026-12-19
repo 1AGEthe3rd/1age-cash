@@ -18,10 +18,11 @@
          link below retains the original direct-run fullscreen experience. -->
     <div id="cash-scene" class="world-host" aria-label="Original 1AGE World cosmic environment">
       <iframe id="oneage-world" title="Original 1AGE World · Cash destination"
-        src="https://1age.world/?platform=cash"
+        data-world-src="https://1age.world/?platform=cash"
         allow="autoplay; gamepad" loading="eager"
         referrerpolicy="strict-origin-when-cross-origin"></iframe>
       <p id="world-status" class="world-status" role="status">Entering the original 1AGE World…</p>
+      <a id="cash-lite-link" class="cash-lite-link" href="?view=account&amp;station=balance">Account only</a>
       <a class="world-direct" href="https://1age.world/?platform=cash" target="_blank" rel="noopener noreferrer"
         aria-label="Open the original 1AGE World in a new tab">Open World <span aria-hidden="true">↗</span></a>
     </div>
@@ -40,7 +41,7 @@
       </span>
       <span class="holo-shadow" aria-hidden="true"></span>
     </button>
-    <!-- The account hologram itself opens four cinematic Cash stations.
+    <!-- The account hologram itself opens four Cash stations.
          Keep the original World's gamepad and center controls fully unobstructed. -->
     <button id="cash-core-label" class="core-label cash-wallet-trigger" type="button"
       aria-haspopup="dialog" aria-controls="cash-stations" aria-label="Open Cash stations">
@@ -69,6 +70,12 @@
         <button id="close-panel" type="button" class="round-button" aria-label="Close panel">×</button>
       </div>
       <h1 id="cash-panel-title">Your Cash</h1>
+      <nav id="cash-panel-nav" aria-label="Switch Cash station">
+        <button type="button" data-panel-station="balance">Balance</button>
+        <button type="button" data-panel-station="add">Add Cash</button>
+        <button type="button" data-panel-station="activity">Activity</button>
+        <button type="button" data-panel-station="use">Use Cash</button>
+      </nav>
       <div id="cash-panel-content"></div>
       <p class="disclosure">Internal credits only · Not a bank account, cryptocurrency, or withdrawable cash.</p>
     </dialog>
