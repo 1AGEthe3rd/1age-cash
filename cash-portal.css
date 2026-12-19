@@ -128,3 +128,17 @@ button{cursor:pointer;font:inherit;color:inherit}button:focus-visible,a:focus-vi
   #cash-stations #cash-actions button{min-height:66px;font-size:12px}
 }
 @media(prefers-reduced-motion:reduce){.cash-wallet-trigger,#cash-stations #cash-actions button{transition:none!important}}
+
+/* Build 011: account-only route does not instantiate the World engine. */
+.cash-lite-link{position:absolute;top:calc(env(safe-area-inset-top) + 116px);right:max(16px,env(safe-area-inset-right));z-index:27;color:var(--pale);background:#06150ce8;border:1px solid #67ba8f7e;border-radius:999px;padding:10px 14px;font-size:12px;text-decoration:none}
+#cash-panel-nav{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin:0 0 16px}
+#cash-panel-nav[hidden]{display:none}
+#cash-panel-nav button{min-height:44px;padding:8px 3px;border:1px solid #397b58;border-radius:10px;background:#082216;color:var(--pale);font-size:12px}
+#cash-panel-nav button[aria-current="true"]{background:var(--green);color:#001b10;font-weight:700}
+.cash-refresh{margin:10px 0 0 8px}
+.cash-activity-time{display:block;color:var(--muted);font-size:11px;margin-top:4px}
+.cash-account-only #cash-scene,.cash-account-only .cash-header,.cash-account-only #oneage-hologram-menu,.cash-account-only #cash-core-label,.cash-account-only .hint{display:none}
+.cash-account-only #cash-panel{inset:0;margin:auto;width:min(520px,calc(100vw - 24px));height:fit-content;max-height:calc(100dvh - env(safe-area-inset-top) - env(safe-area-inset-bottom) - 24px)}
+.cash-account-only #cash-panel::backdrop{background:#000}
+.cash-account-only #close-panel{width:auto;min-width:44px;border-radius:12px;font-size:12px;padding:0 10px}
+@media(max-height:480px){.cash-lite-link{top:calc(env(safe-area-inset-top) + 94px);font-size:10px;padding:7px 9px}}
