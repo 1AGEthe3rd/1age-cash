@@ -14,6 +14,18 @@ export function attachTransfers(app,pool,env,{identity,json,account,browserClien
   if(env.CASH_ENABLE_TRANSFERS!=='true') return;
   if(env.NODE_ENV!=='staging'||browserClient!=='1age-cash'||env.CASH_ENABLE_TEST_CHECKOUT==='true')
     throw Error('Transfers require isolated staging Cash with checkout disabled');
+  if(env.CASH_ENABLE_PREVIEW_CLAIMS==='true') {
+    app.post('/api/cash/preview-claim',identity,async(req,res)=>{
+      try {
+        await account(req.ownerId);
+        const result=await pool.query('SELECT cash_claim_preview($1,$2) AS claimed',[req.ownerId,randomUUID()]);
+        res.status(result.rows[0].claimed?201:200).json({claimed:result.rows[0].claimed,amount_minor:1000,sandbox:true});
+      } catch(error) {
+        if(error.code==='P0001')return res.status(409).json({error:'Preview claim unavailable or allocation exhausted.'});
+        res.status(503).json({error:'Preview claim temporarily unavailable.'});
+      }
+    });
+  }
   app.post('/api/cash/receive-code',identity,async(req,res)=>{
     try {
       await account(req.ownerId);
