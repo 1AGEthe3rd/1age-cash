@@ -1,8 +1,9 @@
 // Sandbox only. Separate admin audience and client, explicit subject allowlist.
 import { createIdentityVerifier } from './identity.mjs';
+import { validReceiveCode } from './transfers.mjs';
 export function attachTreasury(app, pool, env, authConfig, json) {
   if (env.CASH_ENABLE_TREASURY !== 'true') return;
-  if (env.NODE_ENV !== 'staging' || !env.CASH_TREASURY_AUDIENCE || !env.CASH_TREASURY_CLIENT_ID ||
+  if (env.NODE_ENV !== 'staging' || env.CASH_ENABLE_TEST_CHECKOUT === 'true' || !env.CASH_TREASURY_AUDIENCE || !env.CASH_TREASURY_CLIENT_ID ||
       env.CASH_TREASURY_AUDIENCE === authConfig.audience || env.CASH_TREASURY_CLIENT_ID === authConfig.browserClient)
     throw Error('Treasury requires isolated staging identity configuration');
   const admins = new Set((env.CASH_TREASURY_ADMIN_SUBJECTS || '').split(',').map(x=>x.trim()).filter(Boolean));
@@ -19,15 +20,15 @@ export function attachTreasury(app, pool, env, authConfig, json) {
     } catch { res.status(401).json({error:'Treasury authentication required'}); }
   }
   app.post('/api/cash/treasury/issue',admin,json,async(req,res)=>{
-    const {request_id,recipient_subject,amount_minor,reason}=req.body || {};
+    const {request_id,recipient_code,amount_minor,reason}=req.body || {};
     if(typeof request_id!=='string'||!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(request_id)||
-      typeof recipient_subject!=='string'||!recipient_subject||recipient_subject.length>255||/[\u0000-\u001f\u007f]/u.test(recipient_subject)||
+      !validReceiveCode(recipient_code)||
       !Number.isSafeInteger(amount_minor)||amount_minor<1||amount_minor>25000||
       typeof reason!=='string'||!reason.trim()||reason.trim().length>240)
       return res.status(400).json({error:'Invalid issuance request'});
     try {
-      const owner=authConfig.issuer+'#'+recipient_subject;
-      const result=await pool.query('SELECT cash_issue_sandbox($1,$2,$3,$4,$5) AS issued',[request_id,req.treasuryActor,owner,amount_minor,reason]);
+      const result=await pool.query('SELECT cash_issue_sandbox($1,$2,owner_id,$3,$4) AS issued FROM cash_receive_codes WHERE receive_code=$5',[request_id,req.treasuryActor,amount_minor,reason,recipient_code]);
+      if(!result.rowCount) return res.status(409).json({error:'Recipient has not activated Cash or code is invalid'});
       res.status(result.rows[0].issued?201:200).json({request_id,issued:result.rows[0].issued,sandbox:true});
     } catch { res.status(409).json({error:'Issuance rejected or unavailable; verify request before retrying'}); }
   });
