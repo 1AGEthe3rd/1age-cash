@@ -73,7 +73,7 @@ async function api(path, payload) {
     throw Error('The secure Cash backend is not connected to this website.');
   }
   const result = await response.json();
-  if (!response.ok) throw Error(result.error || 'Unable to connect to your Cash account.');
+  if (!response.ok) { const error=Error(result.error || 'Unable to connect to your Cash account.'); error.status=response.status; throw error; }
   return result;
 }
 async function loadAccount() {
@@ -120,6 +120,83 @@ function appendIdentityAction() {
     finally { button.disabled = false; }
   });
   content.append(button);
+}
+function appendSandboxTransfers() {
+  const scope=state.account?.checkout_scope;
+  if(!state.account?.transfers_enabled||!scope||state.account.suspended) return;
+  const region=textNode('section',undefined,'cash-transfer-panel');
+  region.append(textNode('h2','Send or receive test Cash'),paragraph('Sandbox credits only. Share your receive code with someone you trust. Confirm their code before sending.'));
+  const receive=textNode('button','Show my receive code','panel-action');
+  receive.type='button';
+  const code=textNode('input');code.readOnly=true;code.hidden=true;code.setAttribute('aria-label','Your Cash receive code');
+  receive.addEventListener('click',async()=>{
+    receive.disabled=true;
+    try {
+      const result=await api('receive-code',{});
+      if(state.account?.checkout_scope!==scope||!region.isConnected)return;
+      if(result.sandbox!==true||typeof result.receive_code!=='string')throw Error('Invalid receive code response');
+      code.value=result.receive_code;code.hidden=false;code.focus();code.select();
+    }catch(error){if(region.isConnected)region.append(note(error.message));}
+    finally{receive.disabled=false;}
+  });
+  region.append(receive,code);
+  const form=textNode('form');
+  const recipientLabel=textNode('label','Recipient receive code');
+  const recipient=textNode('input');recipient.required=true;recipient.maxLength=36;recipient.autocomplete='off';recipient.spellcheck=false;
+  recipientLabel.append(recipient);
+  const amountLabel=textNode('label','Cash amount');
+  const value=textNode('input');value.required=true;value.inputMode='decimal';value.maxLength=6;value.placeholder='1.00';
+  amountLabel.append(value);
+  const submit=textNode('button','Review transfer','panel-action');submit.type='submit';
+  const feedback=textNode('p');feedback.setAttribute('role','status');
+  form.append(recipientLabel,amountLabel,submit,feedback);region.append(form);content.append(region);
+  const key='oneage.cash.transfer.'+scope;
+  let pending=null,review=null;
+  const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  function lockPending(){
+    recipient.value=pending.receive_code;value.value=amount(pending.amount_minor);
+    recipient.readOnly=true;value.readOnly=true;submit.textContent='Retry confirmed transfer';
+  }
+  try {
+    const saved=sessionStorage.getItem(key);
+    if(saved){
+      pending=JSON.parse(saved);
+      if(!uuid.test(pending.receive_code)||!uuid.test(pending.request_id)||!Number.isSafeInteger(pending.amount_minor)||pending.amount_minor<1||pending.amount_minor>25000)throw Error('Invalid saved transfer');
+      lockPending();
+    }
+  }catch{submit.disabled=true;feedback.textContent='Transfer recovery storage unavailable.';return;}
+  form.addEventListener('input',()=>{if(!pending){review=null;submit.textContent='Review transfer';feedback.textContent='';}});
+  form.addEventListener('submit',async event=>{
+    event.preventDefault();
+    if(state.busy||state.account?.checkout_scope!==scope||!state.account?.transfers_enabled||state.account.suspended)return;
+    if(!pending){
+      const target=recipient.value.trim().toLowerCase(),raw=value.value.trim();
+      if(!uuid.test(target)||!/^\d{1,3}(\.\d{1,2})?$/.test(raw)){feedback.textContent='Enter a valid receive code and Cash amount.';return;}
+      const [whole,fraction='']=raw.split('.');
+      const minor=Number(whole)*100+Number(fraction.padEnd(2,'0'));
+      if(minor<1||minor>25000||minor>state.account.balance_minor){feedback.textContent='Amount exceeds available sandbox Cash or transfer limit.';return;}
+      if(!review||review.receive_code!==target||review.amount_minor!==minor){
+        review={receive_code:target,amount_minor:minor};submit.textContent='Confirm send '+amount(minor)+' Cash';
+        feedback.textContent='Confirm '+amount(minor)+' Cash to '+target+'.';return;
+      }
+      const request={...review,request_id:crypto.randomUUID()};
+      try{sessionStorage.setItem(key,JSON.stringify(request));}catch{feedback.textContent='Unable to save transfer request safely.';return;}
+      pending=request;lockPending();
+    }
+    state.busy=true;submit.disabled=true;
+    try{
+      const result=await api('transfer',pending);
+      if(result.sandbox!==true||result.request_id!==pending.request_id||typeof result.transferred!=='boolean')throw Error('Unverified transfer response');
+      sessionStorage.removeItem(key);pending=null;review=null;
+      await loadAccount();
+      if(region.isConnected&&state.account?.checkout_scope===scope){renderPanel('balance');content.prepend(note('Transfer recorded. Balance refreshed from the server.'));}
+    }catch(error){
+      if(error.status===409){
+        try{sessionStorage.removeItem(key);pending=null;review=null;recipient.readOnly=false;value.readOnly=false;submit.textContent='Review transfer';}catch{}
+      }
+      if(region.isConnected)feedback.textContent=error.message;
+    }finally{state.busy=false;submit.disabled=false;}
+  });
 }
 function appendRefresh() {
   const button = textNode('button','Refresh account','panel-action cash-refresh');
@@ -171,13 +248,14 @@ function renderPanel(name) {
     appendIdentityAction();
   } else if (name === 'about') {
     content.append(paragraph('1AGE Cash is an internal account credit for eligible experiences inside 1AGE. A wallet and blockchain address are not required.'));
-    content.append(paragraph('It is separate from the $1AGE cryptocurrency and from 1AGE Exchange. Cash is not a deposit, investment, or transferable digital currency.'));
+    content.append(paragraph('It is separate from the $1AGE cryptocurrency and from 1AGE Exchange. Cash is not a deposit, investment, or redeemable currency. Internal transfers, when enabled, are sandbox-only.'));
   } else if (name === 'balance') {
     content.append(textNode('div', state.connected ? amount(Math.max(0, state.account.balance_minor)) + ' Cash' : '—', 'panel-value'));
     content.append(state.connected ? paragraph('Your balance is maintained by the secure server. Your transaction history is available in Activity.') : note('Sign in with your 1AGE account to see your server-maintained balance.'));
     if (state.account?.suspended) content.append(note('Spending and new credits are temporarily restricted pending review.'));
     appendIdentityAction();
     appendRefresh();
+    appendSandboxTransfers();
   } else if (name === 'add') {
     content.append(paragraph('Choose a one-time amount. Payment processing and credit issuance must be verified by the server.'));
     if (entryNotice) content.append(note(entryNotice));
