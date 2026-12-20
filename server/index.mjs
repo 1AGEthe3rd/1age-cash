@@ -17,6 +17,7 @@ import {
 import { parseCatalog } from './catalog.mjs';
 import { redeemCash, RedemptionError } from './redemption.mjs';
 import { attachAppCash } from './app-integration.mjs';
+import { attachTransfers } from './transfers.mjs';
 import { attachTreasury } from './treasury.mjs';
 import { attachCashSite } from './static-site.mjs';
 
@@ -92,6 +93,7 @@ app.get('/api/cash/me', identity, async (req, res) => {
       suspended: current.frozen || Number(current.balance_minor) < 0,
       debt_minor: Math.max(0, -Number(current.balance_minor)),
       checkout_test_enabled: checkoutEnabled,
+      transfers_enabled: process.env.CASH_ENABLE_TRANSFERS === 'true',
       checkout_scope: createHash('sha256').update(req.ownerId).digest('hex'),
       redemption_enabled: redemptionEnabled && redemptionCatalog.length > 0,
       transactions: history.rows.map(row => ({
@@ -345,6 +347,7 @@ app.post('/api/cash/webhook', express.raw({ type: 'application/json', limit: '64
 // The same-origin Cash page can be served from a future HTTPS API host.
 // No DNS change occurs by adding these routes.
 attachAppCash(app, pool, process.env, authConfig, {account, catalog:redemptionCatalog, redemptionEnabled, checkoutEnabled});
+attachTransfers(app, pool, process.env, {identity,json,account,browserClient});
 attachTreasury(app, pool, process.env, authConfig, json);
 attachCashSite(app);
 
