@@ -88,7 +88,11 @@ app.get('/api/cash/me', identity, async (req, res) => {
       'SELECT delta_minor, kind, description, created_at FROM cash_ledger WHERE owner_id=$1 ORDER BY id DESC LIMIT 20',
       [req.ownerId]
     );
+    const previewEnabled = process.env.CASH_ENABLE_TRANSFERS==='true' && process.env.CASH_ENABLE_PREVIEW_CLAIMS==='true';
+    const previewClaimed = previewEnabled && (await pool.query('SELECT 1 FROM cash_preview_claims WHERE owner_id=$1',[req.ownerId])).rowCount>0;
     res.json({
+      preview_claim_enabled:previewEnabled,
+      preview_claimed:previewClaimed,
       balance_minor: availableMinor(Number(current.balance_minor)),
       suspended: current.frozen || Number(current.balance_minor) < 0,
       debt_minor: Math.max(0, -Number(current.balance_minor)),
