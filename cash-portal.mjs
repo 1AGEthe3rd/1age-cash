@@ -255,6 +255,25 @@ function renderPanel(name) {
     if (state.account?.suspended) content.append(note('Spending and new credits are temporarily restricted pending review.'));
     appendIdentityAction();
     appendRefresh();
+    if(state.account?.preview_claim_enabled && !state.account.preview_claimed && !state.account.suspended) {
+      const claim=textNode('button','Claim 10 test Cash','panel-action');
+      claim.type='button';
+      claim.addEventListener('click',async()=>{
+        if(state.busy||!state.account?.preview_claim_enabled||state.account.preview_claimed)return;
+        state.busy=true;claim.disabled=true;
+        const scope=state.account.checkout_scope;
+        try {
+          const result=await api('preview-claim',{});
+          if(result.sandbox!==true||typeof result.claimed!=='boolean')throw Error('Unexpected preview claim response');
+          await loadAccount();
+          if(dialog.open&&activePanel==='balance'&&state.account?.checkout_scope===scope){
+            renderPanel('balance');content.prepend(note(result.claimed?'10 test Cash credited. No monetary value.':'Preview credits already claimed.'));
+          }
+        }catch(error){if(claim.isConnected)content.append(note(error.message));}
+        finally{state.busy=false;claim.disabled=false;}
+      });
+      content.append(paragraph('One-time sandbox allocation. No payment or wallet needed. No monetary value.'),claim);
+    }
     appendSandboxTransfers();
   } else if (name === 'add') {
     content.append(paragraph('Choose a one-time amount. Payment processing and credit issuance must be verified by the server.'));
