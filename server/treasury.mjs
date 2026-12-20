@@ -3,7 +3,7 @@ import { createIdentityVerifier } from './identity.mjs';
 import { validReceiveCode } from './transfers.mjs';
 export function attachTreasury(app, pool, env, authConfig, json) {
   if (env.CASH_ENABLE_TREASURY !== 'true') return;
-  if (env.NODE_ENV !== 'staging' || env.CASH_ENABLE_TEST_CHECKOUT === 'true' || !env.CASH_TREASURY_AUDIENCE || !env.CASH_TREASURY_CLIENT_ID ||
+  if (env.NODE_ENV !== 'staging' || env.CASH_ENABLE_TRANSFERS !== 'true' || env.CASH_ENABLE_TEST_CHECKOUT === 'true' || !env.CASH_TREASURY_AUDIENCE || !env.CASH_TREASURY_CLIENT_ID ||
       env.CASH_TREASURY_AUDIENCE === authConfig.audience || env.CASH_TREASURY_CLIENT_ID === authConfig.browserClient)
     throw Error('Treasury requires isolated staging identity configuration');
   const admins = new Set((env.CASH_TREASURY_ADMIN_SUBJECTS || '').split(',').map(x=>x.trim()).filter(Boolean));
