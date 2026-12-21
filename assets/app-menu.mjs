@@ -5,7 +5,7 @@ const icon={
  Social:'M7 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M22 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M14.5 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M7 7h10M6 9l5 7m7-7-5 7',
  Back:'M20 12H4m7-7-7 7 7 7'
 };
-const main=['Studio','Cash','Home','Plus','Social'];
+const main=['Studio','Cash','Logo','Plus','Social'];
 const urls={Home:'https://1age.com/',Studio:'https://1agethe3rd.com/',Cash:'https://1age.cash/',Plus:'https://1age.plus/?src=home',GitHub:'https://github.com/1AGEthe3rd/1age',NNB:'https://nonamebesuto.com/',NLC:'https://northleftchef.com/'};
 class AppMenu extends HTMLElement {
  connectedCallback(){
@@ -32,11 +32,16 @@ class AppMenu extends HTMLElement {
   .brand,.home{color:#1bfd9c}
   img{width:85%;height:85%;object-fit:contain}
   svg{width:58%;height:58%;stroke:currentColor;stroke-width:1.7;fill:none;stroke-linecap:round;stroke-linejoin:round}
-  nav{--step:clamp(56px,19vw,80px);position:absolute;top:0;left:50%;transform:translateX(-50%);display:flex;align-items:start;height:calc(var(--size) + 30px);width:calc(5 * var(--step));padding-inline:calc(2 * var(--step));overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:x mandatory;touch-action:pan-x pinch-zoom;background:#000;user-select:none;-webkit-touch-callout:none}
+  nav{--step:clamp(56px,19vw,80px);position:absolute;top:0;left:50%;transform:translateX(-50%);display:flex;align-items:start;width:calc(5 * var(--step));padding-inline:calc(2 * var(--step));overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none;scroll-snap-type:x mandatory;touch-action:pan-x pinch-zoom;background:#000;user-select:none;-webkit-touch-callout:none}
+  nav{height:calc(2 * var(--size) + 32px);background:linear-gradient(#000 calc(var(--size) + 31px),transparent 0);pointer-events:none}
+  nav>*{pointer-events:auto}
+  .slot{display:grid;justify-items:center;gap:8px}
+  .home{background:black;border-radius:30px 30px 12px 12px;padding:2px 3px 4px;gap:2px}
+  @media(prefers-reduced-motion:no-preference){.home{animation:drop .2s ease-out}@keyframes drop{from{opacity:0;transform:translateY(-18px)}}}
   nav::-webkit-scrollbar{display:none}
   nav>*{flex:0 0 var(--step);scroll-snap-align:center}
-  @media(max-height:470px){nav{height:calc(var(--size) + 22px)}}
-  nav.side{box-shadow:0 0 0 10px black,0 0 0 100vmax #000d}
+
+  nav.side{box-shadow:0 0 0 100vmax #000c;background:#000}
   nav.drag{scroll-snap-type:none}
   :focus-visible{outline:2px solid white;outline-offset:-3px;border-radius:14px}
   nav>*:hover span{border-color:#1bfd9c}
@@ -49,23 +54,32 @@ class AppMenu extends HTMLElement {
   const cancel=()=>clearTimeout(timer);
   this.close=()=>{
    cancel();drag=null;nav.classList.remove('drag');
-   nav.hidden=true;brand.style.visibility='';brand.setAttribute('aria-expanded','false');this.removeAttribute('open');
+   if(brand.parentNode!==root)root.insertBefore(brand,nav);nav.hidden=true;brand.setAttribute('aria-expanded','false');this.removeAttribute('open');
   };
   const show=(items,focus=true)=>{
    cancel();
    this.setAttribute('open','');
    brand.setAttribute('aria-expanded','true');
    nav.hidden=false;nav.replaceChildren();
-   const r=brand.getBoundingClientRect(),half=nav.clientWidth/2;
+   const r=this.getBoundingClientRect(),half=nav.clientWidth/2;
    const x=r.left+r.width/2;
    const side=x<half-1;
    nav.classList.toggle('side',side);
-   if(side)items=['Home',...items.filter(name=>name!=='Home')];
+   if(side)items=['Logo',...items.filter(name=>name!=='Logo')];
    for(const name of items){
+    if(name==='Logo'){
+     const slot=document.createElement('div');
+     slot.className='slot';
+     const home=document.createElement('a');
+     home.className='home';home.href=urls.Home;
+     home.innerHTML='<span aria-hidden="true"><svg viewBox="0 0 24 24"><path d="'+icon.Home+'"/></svg></span>Home';
+     slot.append(brand,home);nav.append(slot);
+     continue;
+    }
     const node=document.createElement(urls[name]?'a':'button');
     if(urls[name])node.href=urls[name];
-    node.style.setProperty('--origin','calc('+ (items.indexOf('Home')-items.indexOf(name)) +' * var(--step))');
-    if(name==='Home')node.className='home';
+    node.style.setProperty('--origin','calc('+ (items.indexOf('Logo')-items.indexOf(name)) +' * var(--step))');
+
     const circle=document.createElement('span');
     circle.setAttribute('aria-hidden','true');
     if(icon[name])circle.innerHTML='<svg viewBox="0 0 24 24"><path d="'+icon[name]+'"/></svg>';
@@ -73,31 +87,31 @@ class AppMenu extends HTMLElement {
      const img=new Image();img.alt='';img.src='https://1agethe3rd.com/assets/1agethe3rd-logo.png';
      img.onerror=()=>circle.textContent='III';circle.append(img);
      node.title='Hold or press ↓ for studio links';
-     const studio=()=>show(['Back','NNB','Home','NLC']);
+     const studio=()=>show(['Back','NNB','Logo','NLC']);
      node.onpointerdown=()=>{timer=setTimeout(()=>{blocked=true;studio();},550);};
      node.onpointerleave=cancel;
      node.oncontextmenu=e=>e.preventDefault();
      node.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();studio();}};
     }else circle.textContent=name==='GitHub'?'GH':name;
-    if(name==='Social')node.onclick=()=>show(['Back','Home','GitHub']);
+    if(name==='Social')node.onclick=()=>show(['Back','Logo','GitHub']);
     if(name==='Back')node.onclick=()=>show(main);
     node.append(circle,name);nav.append(node);
    }
-   const center=nav.querySelector('.home');
+   const center=nav.querySelector('.slot');
    const step=center.getBoundingClientRect().width;
    nav.style.marginLeft=(side?half-step/2:Math.min(innerWidth-half,x)-x)+'px';
-   nav.scrollLeft=(side?2:items.indexOf('Home'))*step;
-   brand.style.visibility='hidden';
-   if(focus)center.focus({preventScroll:true});
+   nav.scrollLeft=(side?2:items.indexOf('Logo'))*step;
+
+   if(focus)brand.focus({preventScroll:true});
   };
-  brand.onclick=()=>show(main);
-  brand.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();show(main);}};
+  brand.onclick=()=>{if(nav.hidden)show(main);else{this.close();brand.focus({preventScroll:true});}};
+  brand.onkeydown=e=>{if(e.key==='ArrowDown'){e.preventDefault();if(nav.hidden)show(main);nav.querySelector('.home').focus();}};
   root.addEventListener("keydown",e=>{
    if(nav.hidden)return;
    if(e.key==='Escape'){e.preventDefault();e.stopPropagation();this.close();brand.focus();return;}
-   const i=[...nav.children].indexOf(root.activeElement);
+   const i=[...nav.children].indexOf(root.activeElement.closest('nav>*'));
    const next={ArrowLeft:i-1,ArrowRight:i+1,Home:0,End:nav.children.length-1}[e.key];
-   if(next!==undefined){e.preventDefault();nav.children[next]?.focus();}
+   if(next!==undefined){e.preventDefault();const target=nav.children[next];if(target)(target===brand.parentNode?brand:target).focus();}
   });
   nav.ondragstart=e=>e.preventDefault();
   nav.onpointerdown=e=>{blocked=false;drag={x:e.clientX,left:nav.scrollLeft};};
