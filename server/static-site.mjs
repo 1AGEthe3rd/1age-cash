@@ -17,7 +17,7 @@ const routes = new Set([
   '/cash.js', '/app-home.js',
   '/virtual-entry.css', '/virtual-entry.mjs',
   '/interface-motion.css', '/search-toggle.js',
-  '/robots.txt'
+  '/cash-engine.html', '/cash-entry.mjs', '/robots.txt'
 ]);
 const directories = ['assets', 'apps', 'experiences/shared'];
 

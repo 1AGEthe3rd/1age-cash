@@ -1,3 +1,4 @@
+import {launch,bindCash} from './cash-entry.mjs';
 // Cash-native account actions over the *actual* approved 1AGE World runtime.
 // Never invent a replacement sphere, starfield, or generic Godot/WebGL fallback.
 
@@ -14,7 +15,7 @@ const actions = [...document.querySelectorAll('#cash-actions button')];
 const stationDialog = document.querySelector('#cash-stations');
 const walletTrigger = document.querySelector('#cash-core-label');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const tabs = ['balance', 'add', 'activity', 'use'];
+const tabs = ['balance', 'add', 'send','receive','activity', 'use'];
 const entryParams = new URLSearchParams(location.search);
 // Keep only allowlisted navigation preferences through Keycloak's existing
 // root callback; never store credentials or modify the registered redirect.
@@ -43,7 +44,10 @@ const hologramMenu = document.querySelector('#oneage-hologram-menu');
 let panelTrigger = null, activePanel = 'balance', accountRevision = 0;
 let authState = 'loading';
 const state = { account: null, connected: false, checkoutEnabled: false, redemptionEnabled: false, busy: false, selected: 'balance' };
-const amount = n => (n / 100).toFixed(2);
+const amount = n => {
+  const digits=String(Math.abs(n)).padStart(3,'0');
+  return (n<0?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2);
+};
 const textNode = (tag, value, className = '') => {
   const node = document.createElement(tag);
   if (value !== undefined) node.textContent = value;
@@ -121,25 +125,36 @@ function appendIdentityAction() {
   });
   content.append(button);
 }
-function appendSandboxTransfers() {
+function appendSandboxTransfers(mode='balance') {
   const scope=state.account?.checkout_scope;
-  if(!state.account?.transfers_enabled||!scope||state.account.suspended) return;
+  if(!state.account?.transfers_enabled||!scope||state.account.suspended) {content.append(note('Test transfers unavailable.'));return;}
   const region=textNode('section',undefined,'cash-transfer-panel');
   region.append(textNode('h2','Send or receive test Cash'),paragraph('Sandbox credits only. Share your receive code with someone you trust. Confirm their code before sending.'));
   const receive=textNode('button','Show my receive code','panel-action');
   receive.type='button';
   const code=textNode('input');code.readOnly=true;code.hidden=true;code.setAttribute('aria-label','Your Cash receive code');
-  receive.addEventListener('click',async()=>{
-    receive.disabled=true;
+  const temp=textNode('button','New 15-minute code','panel-action');
+  const copy=textNode('button','Copy code','panel-action');
+  const expiry=paragraph('');
+  copy.hidden=true;
+  copy.onclick=async()=>{
+    try{await navigator.clipboard.writeText(code.value);copy.textContent='Copied';}
+    catch{code.select();copy.textContent='Select and copy';}
+  };
+  for(const trigger of [receive,temp])trigger.addEventListener('click',async()=>{
+    temp.disabled=receive.disabled=true;
     try {
-      const result=await api('receive-code',{});
+      const result=await api('receive-code',{temporary:trigger===temp});
       if(state.account?.checkout_scope!==scope||!region.isConnected)return;
       if(result.sandbox!==true||typeof result.receive_code!=='string')throw Error('Invalid receive code response');
+      expiry.textContent=result.expires_at?'Expires '+new Date(result.expires_at).toLocaleTimeString():'Your reusable code';
+      copy.hidden=false;copy.textContent='Copy code';
       code.value=result.receive_code;code.hidden=false;code.focus();code.select();
     }catch(error){if(region.isConnected)region.append(note(error.message));}
-    finally{receive.disabled=false;}
+    finally{temp.disabled=receive.disabled=false;}
   });
-  region.append(receive,code);
+  if(mode!=='send')region.append(receive,temp,expiry,code,copy);
+  if(mode==='receive'){content.append(region);return;}
   const form=textNode('form');
   const recipientLabel=textNode('label','Recipient receive code');
   const recipient=textNode('input');recipient.required=true;recipient.maxLength=36;recipient.autocomplete='off';recipient.spellcheck=false;
@@ -214,14 +229,14 @@ function activate(name, open = true) {
   if (!tabs.includes(name)) name = 'balance';
   state.selected = name;
   for (const item of actions) item.setAttribute('aria-current', item.dataset.action === name ? 'true' : 'false');
-  hint.textContent = ({ balance:'See your available 1AGE Cash', add:'Add credits with a secure checkout', activity:'Review your Cash history', use:'Use Cash in eligible 1AGE apps' })[name];
+  hint.textContent = ({ send:'Send test Cash',receive:'Receive test Cash',balance:'See your available 1AGE Cash', add:'Add credits with a secure checkout', activity:'Review your Cash history', use:'Use Cash in eligible 1AGE apps' })[name];
   if (open) renderPanel(name);
 }
 function renderPanel(name) {
   activePanel = name;
   panelNav.hidden = !tabs.includes(name);
   for (const button of panelButtons) button.setAttribute('aria-current',button.dataset.panelStation === name ? 'true':'false');
-  title.textContent = ({balance:'Cash Balance',add:'Add Cash',activity:'Activity',use:'Use Cash',about:'About 1AGE Cash',menu:'1AGE'})[name] || '1AGE Cash';
+  title.textContent = ({balance:'Cash Balance',add:'Buy',send:'Send',receive:'Receive',activity:'History',use:'Use Cash',about:'About 1AGE Cash',menu:'1AGE'})[name] || '1AGE Cash';
   // Restore focus to the original scene control, even after switching from
   // the 1AGE hologram menu into its settings view while the dialog is open.
   if (!dialog.open) panelTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -275,7 +290,14 @@ function renderPanel(name) {
       content.append(paragraph('One-time sandbox allocation. No payment or wallet needed. No monetary value.'),claim);
     }
     appendSandboxTransfers();
+  } else if(name==='send'||name==='receive'){
+    if(!state.connected)appendIdentityAction();
+    else appendSandboxTransfers(name);
   } else if (name === 'add') {
+    content.append(paragraph('$1.00 USD buys 1.00 1AC for use inside 1AGE. No withdrawals or guaranteed redemption. Separate from $1AGE and experimental Devnet tokens.'));
+    content.append(paragraph('Staging only. Test credits have no monetary value and are not bank deposits or insured. Estimates expire automatically. No charge, cancellation or refund is required. Cash stores your account ID, estimates and ledger activity. Share receive codes only with people you trust.'));
+    content.append(note('SOL and native Solana USDC · Estimates only. No live payments. No Cash fee. Wallet network fees are extra.'));
+    if(state.connected&&!state.account.suspended)showQuote();
     content.append(paragraph('Choose a one-time amount. Payment processing and credit issuance must be verified by the server.'));
     if (entryNotice) content.append(note(entryNotice));
     if (!state.connected) appendIdentityAction();
@@ -356,7 +378,7 @@ function renderPanel(name) {
       const list = textNode('ul', undefined, 'panel-list');
       for (const event of state.account.transactions.slice(0, 20)) {
         const line = textNode('li');
-        const detail = textNode('span', String(event.reason || event.kind || 'Cash activity'));
+        const detail = textNode('span', String(event.reason || event.kind || 'Cash activity')+' · '+event.status+' · '+event.receipt);
         const date = new Date(event.created_at);
         if (event.created_at && Number.isFinite(date.getTime())) {
           const stamp = textNode('time', date.toLocaleString(), 'cash-activity-time');
@@ -443,8 +465,12 @@ panelButtons.forEach(button => button.addEventListener('click',()=>activate(butt
 hologramMenu?.addEventListener('click', () => renderPanel('menu'));
 const closePanel = document.querySelector('#close-panel');
 if (accountOnly) {
-  closePanel.textContent = 'Open World';
-  closePanel.setAttribute('aria-label','Return to the 3D Cash environment');
+  closePanel.textContent = '3D Cash';
+  bindCash(closePanel,location.origin,station=>{
+    history.replaceState(null,'','/?view=account&station='+station);
+    activate(station);
+  });
+  closePanel.setAttribute('aria-label','Enter 3D Cash or hold for shortcuts');
   dialog.addEventListener('cancel',event=>event.preventDefault());
 }
 closePanel.addEventListener('click', () => {
@@ -483,24 +509,11 @@ function selectOffset(delta) {
   activate(tabs[(index + delta + tabs.length) % tabs.length], false);
 }
 
-// Actual 1AGE World export is loaded as a separate origin. Godot and its original
-// six platforms, Earth, ring, stars and exact gamepad stay under World's control.
-// Cash account data/tokens are NEVER sent through postMessage or into the iframe.
-// A successful iframe 'load' event only means its HTML loaded, NOT that Godot,
- // all World resources or the rotating globe are fully ready.
-const worldFrame = document.querySelector('#oneage-world');
-const worldStatus = document.querySelector('#world-status');
-if (!accountOnly && worldFrame && worldStatus) {
-  worldFrame.addEventListener('load', () => {
-    worldStatus.hidden = true;
-  }, {once:true});
-  worldFrame.addEventListener('error', () => {
-    worldStatus.textContent = '1AGE World could not load. Use Open World to visit the real environment.';
-    worldStatus.hidden = false;
-  });
-  worldFrame.src = worldFrame.dataset.worldSrc;
+if(accountOnly){document.body.classList.remove('cash-loading');activate(initialStation,true);}
+else {
+  bindCash(walletTrigger,location.origin,station=>activate(station));
+  launch(document.querySelector('#oneage-world'),()=>activate(initialStation,entryParams.has('station')));
 }
-activate(initialStation, accountOnly || checkoutReturn || entryParams.has('station'));
 async function syncIdentity() {
   // Invalidate an in-flight balance request immediately when identity changes.
   ++accountRevision;
@@ -512,6 +525,40 @@ async function syncIdentity() {
   if (dialog.open) renderPanel(activePanel);
 }
 window.addEventListener('oneage:identity-ready',()=>{void syncIdentity();});
-initializeIdentity().then(adapter=>{authState=adapter?'ready':'unavailable';if(dialog.open)renderPanel(activePanel);}).catch(()=>{authState='unavailable';void syncIdentity();});
+initializeIdentity().then(adapter=>{
+  if(accountOnly&&!checkoutReturn&&!location.hash)history.replaceState(null,'','/?view=account&station='+state.selected);
+  authState=adapter?'ready':'unavailable';if(dialog.open)renderPanel(activePanel);}).catch(()=>{authState='unavailable';void syncIdentity();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && window.OneAgeIdentity?.signedIn())void syncIdentity();});
+
+function showQuote(){
+  const units=textNode('select'), asset=textNode('select'), output=paragraph('');
+  units.setAttribute('aria-label','Cash purchase amount');
+  asset.setAttribute('aria-label','Payment asset');
+  for(const n of [1,5,10,25,100])units.add(new Option(n+'.00 1AC · $'+n+'.00',String(n*100)));
+  for(const symbol of ['SOL','USDC'])asset.add(new Option(symbol,symbol));
+  const button=textNode('button','Get estimate','panel-action');
+  output.setAttribute('role','status');
+  content.append(units,asset,button,output);
+  let revision=0;
+  units.onchange=asset.onchange=()=>{revision++;output.textContent='';};
+  async function quote(create){
+    const current=++revision;
+    button.disabled=true;
+    try{
+      const result=await api('estimate',create?{asset:asset.value,cents:Number(units.value),request_id:crypto.randomUUID()}:undefined);
+      if(!result.id||current!==revision||!output.isConnected)return;
+      units.value=String(result.cents);asset.value=result.asset;
+      const end=new Date(result.expires_at);
+      const update=()=>{
+        if(!output.isConnected||current!==revision)return;
+        output.textContent=result.amount+' '+result.asset+' · '+(end>Date.now()?'Estimate locked until '+end.toLocaleTimeString():'Estimate expired')+' · No payment requested';
+        if(end>Date.now())setTimeout(update,1000);
+      };
+      update();
+    }catch{if(current===revision)output.textContent='Estimate unavailable. Try again later.';}
+    finally{button.disabled=false;}
+  }
+  button.onclick=()=>quote(true);
+  quote(false);
+}

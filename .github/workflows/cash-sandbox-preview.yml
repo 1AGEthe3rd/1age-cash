@@ -27,6 +27,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
+      - run: npm ci --no-audit --no-fund
       - name: Validate sandbox policy and source syntax
         run: |
           node --test server/tests/policy.test.mjs
@@ -41,7 +42,7 @@ jobs:
         env:
           TEST_DATABASE_URL: postgres://cash_test:cash_test@127.0.0.1:5432/cash_test
         run: |
-          npm install --prefix server --no-package-lock
+          node --test server/tests/accounts.test.mjs server/tests/solana.test.mjs
           node --check server/identity.mjs
           npm --prefix server run build:identity
           node --check cash-identity.mjs
@@ -76,14 +77,14 @@ jobs:
               try {
                 await page.goto('http://127.0.0.1:4173/',{waitUntil:'domcontentloaded',timeout:30000});
                 const src=await page.locator('#oneage-world').getAttribute('src');
-                if(src!=='https://1age.world/?platform=cash')failed=true;
+                if(src!=='/cash-engine.html?entry=cash')failed=true;
                 // The authentic World engine, celestial backdrop and gamepad
                 // remain in the original cross-origin Godot frame.
                 let frameCanvas=false,engineStatus='unknown';
                 try {
                   await page.frameLocator('#oneage-world').locator('#canvas').waitFor({timeout:30000,state:'attached'});
                   frameCanvas=true;
-                  await page.waitForTimeout(13000);
+                  await page.waitForSelector('#cash-start[hidden]',{state:'attached',timeout:220000});
                   engineStatus=await page.frameLocator('#oneage-world').locator('body').evaluate(body=>{
                     const notice=body.querySelector('#status-notice')?.textContent||'';
                     return {
@@ -138,7 +139,7 @@ jobs:
                 await page.screenshot({path:'review/cash-real-world-'+name+'.png',timeout:30000});
                 if(!frameCanvas||!state.world||!state.worldVisible||state.syntheticCashCanvas||
                    state.balance!=='—'||!state.connection?.includes('not connected')||
-                   state.numberOfCashActions!==4||!state.hologramMenu||state.fixedTopLogo||
+                   state.numberOfCashActions!==6||!state.hologramMenu||state.fixedTopLogo||
                    !state.walletHologramAboveWorld||!state.stationsInitiallyClosed||
                    state.diagnostic.fullscreen||errors.length)failed=true;
                 await page.locator('#oneage-hologram-menu').click({timeout:7000});
@@ -157,7 +158,7 @@ jobs:
                 await page.locator('[data-action=add]').click({timeout:7000});
                 const panel=page.locator('#cash-panel');
                 const buttons=await panel.locator('button.panel-action').evaluateAll(nodes=>nodes.map(n=>n.disabled));
-                const details=await panel.locator('.pending-state').textContent();
+                const details=await panel.innerText();
                 if(buttons.length!==3||!buttons.every(Boolean)||!details.includes('not enabled'))failed=true;
                 await page.screenshot({path:'review/cash-real-world-add-'+name+'.png',timeout:30000});
               }catch(error){failed=true;console.error(name,error);}

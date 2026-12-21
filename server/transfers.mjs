@@ -26,9 +26,13 @@ export function attachTransfers(app,pool,env,{identity,json,account,browserClien
       }
     });
   }
-  app.post('/api/cash/receive-code',identity,async(req,res)=>{
+  app.post('/api/cash/receive-code',identity,json,async(req,res)=>{
     try {
       await account(req.ownerId);
+      if(req.body?.temporary===true){
+        const {rows}=await pool.query('INSERT INTO cash_temp_codes(owner_id,code) VALUES($1,$2) RETURNING code AS receive_code,expires_at',[req.ownerId,randomUUID()]);
+        return res.status(201).json({...rows[0],sandbox:true});
+      }
       const result=await pool.query(
         'INSERT INTO cash_receive_codes(owner_id,receive_code) VALUES($1,$2) ON CONFLICT(owner_id) DO UPDATE SET owner_id=EXCLUDED.owner_id RETURNING receive_code',
         [req.ownerId,randomUUID()]);
@@ -41,7 +45,11 @@ export function attachTransfers(app,pool,env,{identity,json,account,browserClien
     catch { return res.status(400).json({error:'Invalid sandbox transfer request.'}); }
     try {
       const result=await pool.query(
-        'SELECT cash_transfer_sandbox($1,owner_id,$2,$3) AS transferred FROM cash_receive_codes WHERE receive_code=$4 AND owner_id<>$1',
+        `SELECT cash_transfer_sandbox($1,owner_id,$2,$3) AS transferred FROM (
+          SELECT owner_id FROM cash_receive_codes WHERE receive_code=$4
+          UNION SELECT owner_id FROM cash_temp_codes c WHERE code=$4 AND
+            (expires_at>now() OR EXISTS (SELECT 1 FROM cash_transfers t WHERE t.sender_id=$1 AND t.request_id=$2 AND t.recipient_id=c.owner_id))
+        ) recipients WHERE owner_id<>$1`,
         [req.ownerId,transfer.requestId,transfer.amountMinor,transfer.receiveCode]);
       if(!result.rowCount) return res.status(409).json({error:'Transfer unavailable. Check the recipient code.'});
       res.status(result.rows[0].transferred?201:200).json({

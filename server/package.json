@@ -12,11 +12,13 @@
     "build:identity": "node build-identity.mjs"
   },
   "dependencies": {
+    "bs58": "^4.0.1",
+    "esbuild": "0.25.12",
     "express": "^4.21.2",
     "jose": "^5.9.6",
-    "pg": "^8.13.3",
-    "stripe": "^18.4.0",
     "keycloak-js": "26.2.5",
-    "esbuild": "0.25.12"
+    "pg": "^8.13.3",
+    "qrcode": "^1.5.4",
+    "stripe": "^18.4.0"
   }
 }

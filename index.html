@@ -5,12 +5,27 @@
   <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#000000">
   <meta name="referrer" content="no-referrer">
-  <meta name="description" content="1AGE Cash — your wallet-free internal credits inside the 1AGE ecosystem.">
-  <title>1AGE Cash — World-connected Credit Center</title>
-  <link rel="icon" type="image/svg+xml" href="./assets/app-icons/cash.svg">
+  <title>1AGE Cash</title>
+  <meta name="description" content="Digital cash for the 1AGE ecosystem.">
+  <meta name="application-name" content="1AGE Cash">
+  <meta name="author" content="1AGEthe3rd Virtual Studio">
+  <meta name="robots" content="noindex,nofollow">
+  <link rel="canonical" href="https://1age.cash/">
+  <link rel="icon" href="/assets/app-icons/cash.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/assets/cash-180.png">
+  <link rel="manifest" href="/assets/cash.webmanifest">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://1age.cash/">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta property="og:title" content="1AGE Cash">
+  <meta property="og:description" content="Digital cash for the 1AGE ecosystem.">
+  <meta property="og:image" content="https://raw.githubusercontent.com/1AGEthe3rd/1age-cash/9760c34ccb0dbede74ed8957102c9326fd0edfb5/assets/cash-share.png">
+  <meta name="twitter:title" content="1AGE Cash">
+  <meta name="twitter:description" content="Digital cash for the 1AGE ecosystem.">
+  <meta name="twitter:image" content="https://raw.githubusercontent.com/1AGEthe3rd/1age-cash/9760c34ccb0dbede74ed8957102c9326fd0edfb5/assets/cash-share.png">
   <link rel="stylesheet" href="./cash-portal.css">
 </head>
-<body>
+<body class="cash-loading">
   <main id="cash-app">
     <!-- Real production Godot World. Do not replace with a fabricated globe, starfield or placeholder scene.
          Do not grant fullscreen to the nested engine: it can enter browser top-layer fullscreen
@@ -18,10 +33,15 @@
          link below retains the original direct-run fullscreen experience. -->
     <div id="cash-scene" class="world-host" aria-label="Original 1AGE World cosmic environment">
       <iframe id="oneage-world" title="Original 1AGE World · Cash destination"
-        data-world-src="https://1age.world/?platform=cash"
+        sandbox="allow-scripts allow-pointer-lock allow-popups" data-world-src="/cash-engine.html?entry=cash"
         allow="autoplay; gamepad" loading="eager"
         referrerpolicy="strict-origin-when-cross-origin"></iframe>
-      <p id="world-status" class="world-status" role="status">Entering the original 1AGE World…</p>
+      <section id="cash-start">
+        <div id="coin" aria-hidden="true"></div>
+        <strong>1AGE Cash</strong>
+        <p id="world-status" role="status">Opening Cash…</p>
+        <a href="?view=account&amp;station=balance">Account only</a>
+      </section>
       <a id="cash-lite-link" class="cash-lite-link" href="?view=account&amp;station=balance">Account only</a>
       <a class="world-direct" href="https://1age.world/?platform=cash" target="_blank" rel="noopener noreferrer"
         aria-label="Open the original 1AGE World in a new tab">Open World <span aria-hidden="true">↗</span></a>
@@ -58,8 +78,10 @@
       <h2 id="cash-stations-title">Choose a station</h2>
       <nav id="cash-actions" aria-label="Cash stations">
         <button type="button" data-action="balance" aria-current="true">Balance</button>
-        <button type="button" data-action="add">Add Cash</button>
-        <button type="button" data-action="activity">Activity</button>
+        <button type="button" data-action="add">Buy</button>
+        <button type="button" data-action="send">Send</button>
+        <button type="button" data-action="receive">Receive</button>
+        <button type="button" data-action="activity">History</button>
         <button type="button" data-action="use">Use Cash</button>
       </nav>
     </dialog>
@@ -72,8 +94,10 @@
       <h1 id="cash-panel-title">Your Cash</h1>
       <nav id="cash-panel-nav" aria-label="Switch Cash station">
         <button type="button" data-panel-station="balance">Balance</button>
-        <button type="button" data-panel-station="add">Add Cash</button>
-        <button type="button" data-panel-station="activity">Activity</button>
+        <button type="button" data-panel-station="add">Buy</button>
+        <button type="button" data-panel-station="send">Send</button>
+        <button type="button" data-panel-station="receive">Receive</button>
+        <button type="button" data-panel-station="activity">History</button>
         <button type="button" data-panel-station="use">Use Cash</button>
       </nav>
       <div id="cash-panel-content"></div>

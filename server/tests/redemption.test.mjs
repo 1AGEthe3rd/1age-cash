@@ -1,3 +1,4 @@
+import pg from 'pg';
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -34,7 +35,6 @@ const dbUrl = process.env.TEST_DATABASE_URL;
 if (!dbUrl) {
   test('database redemption tests require TEST_DATABASE_URL', { skip: true }, () => {});
 } else {
-  const { default: pg } = await import('pg');
   const pool = new pg.Pool({ connectionString: dbUrl });
   after(async () => { await pool.end(); });
   const initSchema = async() => {

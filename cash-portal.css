@@ -144,3 +144,16 @@ button{cursor:pointer;font:inherit;color:inherit}button:focus-visible,a:focus-vi
 @media(max-height:480px){.cash-lite-link{top:calc(env(safe-area-inset-top) + 94px);font-size:10px;padding:7px 9px}}
 
 .cash-transfer-panel{border-top:1px solid #397b58;margin-top:20px;padding-top:12px}.cash-transfer-panel h2{font-size:17px;margin:0 0 10px}.cash-transfer-panel label{display:block;font-size:12px;margin:12px 0}.cash-transfer-panel input{display:block;width:100%;min-height:44px;margin:5px 0;padding:10px;color:var(--pale);background:#041009;border:1px solid #397b58;border-radius:10px;font:inherit}.cash-transfer-panel input[hidden]{display:none}.cash-transfer-panel p[role="status"]{overflow-wrap:anywhere;font-size:12px;color:var(--muted)}
+#cash-panel-nav{grid-template-columns:repeat(3,minmax(0,1fr))}
+.cash-loading #cash-app>:not(#cash-scene),.cash-loading #cash-scene>a{visibility:hidden}
+#cash-start:not([hidden]){position:fixed;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:radial-gradient(ellipse at 50% 42%,#063323,#000 58%);color:#1bfd9c;perspective:850px;transition:opacity .45s;font:500 15px system-ui}
+#cash-start strong{font-size:clamp(20px,4vmin,32px);letter-spacing:.04em;color:white}
+#cash-start a{color:#1bfd9c;padding:12px}
+#coin{width:min(38vmin,230px);aspect-ratio:1;position:relative;transform-style:preserve-3d;animation:spinCash 5s linear infinite;margin-bottom:6vmin}
+#coin i{position:absolute;inset:0;border-radius:50%;background:linear-gradient(#162721,#c7fff3 27%,#22493d 41%,#000 75%,#1bfd9c);box-shadow:0 0 9px #1bfd9c38}
+#coin i:is(:first-child,:last-child){background:center/95% url('/assets/app-icons/cash.svg') no-repeat,conic-gradient(#eef,#143,#fff,#132,#eef);box-shadow:0 0 40px #1bfd9c66;overflow:hidden}
+#coin i:is(:first-child,:last-child)::after{content:'';position:absolute;inset:0;background:linear-gradient(115deg,transparent 35%,#cdfff938 47%,#fff9 50%,transparent 60%) 0/300% 100%;animation:glintCash 2.5s linear infinite}
+@keyframes spinCash{from{transform:rotateX(-12deg) rotateY(0)}to{transform:rotateX(-12deg) rotateY(360deg)}}
+@keyframes glintCash{to{background-position:100%}}
+@media(prefers-reduced-motion:reduce){#coin,#coin i::after{animation:none!important}#cash-start{transition:none!important}}
+#cash-panel select{font:inherit;background:black;color:#1bfd9c;border:1px solid #297c57;border-radius:10px;min-height:44px;margin:4px;padding:6px}

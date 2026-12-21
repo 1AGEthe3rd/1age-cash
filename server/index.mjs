@@ -5,6 +5,7 @@
  * - Same-origin API expected behind a dedicated HTTPS reverse proxy.
  * - Production deployment forbidden pending payment-provider and legal review.
  */
+import {attachEstimates} from './quotes.mjs';
 import express from 'express';
 import pg from 'pg';
 import Stripe from 'stripe';
@@ -46,6 +47,7 @@ const verifyIdentity = createIdentityVerifier(authConfig);
 const app = express();
 app.disable('x-powered-by');
 app.use((req, res, next) => {
+  res.set('X-Robots-Tag','noindex, nofollow');
   res.set('Cache-Control', 'no-store');
   res.set('X-Content-Type-Options', 'nosniff');
   res.set('Referrer-Policy', 'no-referrer');
@@ -54,12 +56,26 @@ app.use((req, res, next) => {
 const json = express.json({ limit: '16kb' });
 function errorResponse(res, status, message) { res.status(status).json({ error: message }); }
 
+// Bound memory and throttle authenticated writes per subject, across routes.
+const buckets=new Map();
+setInterval(()=>buckets.clear(),60000).unref();
+function limited(key,limit){
+  if(!buckets.has(key)&&buckets.size>=20000)return true;
+  const count=(buckets.get(key)||0)+1;
+  buckets.set(key,count);
+  return count>limit;
+}
+app.use('/api/cash',(req,res,next)=>{
+  if(req.path!=='/webhook'&&limited('ip:'+req.ip,600))return errorResponse(res,429,'Try again later.');
+  next();
+});
 async function identity(req, res, next) {
   const authorization = req.get('authorization') || '';
   const token = authorization.startsWith('Bearer ') ? authorization.slice(7) : null;
   if (!token) return errorResponse(res, 401, 'Secure 1AGE sign-in required.');
   try {
     req.ownerId = await verifyIdentity(token);
+    if(req.method==='POST'&&limited('write:'+req.ownerId,30))return errorResponse(res,429,'Try again later.');
     next();
   } catch {
     errorResponse(res, 401, 'Invalid or expired secure identity.');
@@ -85,7 +101,7 @@ app.get('/api/cash/me', identity, async (req, res) => {
   try {
     const current = await account(req.ownerId);
     const history = await pool.query(
-      'SELECT delta_minor, kind, description, created_at FROM cash_ledger WHERE owner_id=$1 ORDER BY id DESC LIMIT 20',
+      'SELECT id, delta_minor, kind, description, created_at FROM cash_ledger WHERE owner_id=$1 ORDER BY id DESC LIMIT 20',
       [req.ownerId]
     );
     const previewEnabled = process.env.CASH_ENABLE_TRANSFERS==='true' && process.env.CASH_ENABLE_PREVIEW_CLAIMS==='true';
@@ -101,12 +117,12 @@ app.get('/api/cash/me', identity, async (req, res) => {
       checkout_scope: createHash('sha256').update(req.ownerId).digest('hex'),
       redemption_enabled: redemptionEnabled && redemptionCatalog.length > 0,
       transactions: history.rows.map(row => ({
-        delta_minor: Number(row.delta_minor), kind: row.kind,
+        receipt: '1AC-'+row.id, status:'posted', delta_minor: Number(row.delta_minor), kind: row.kind,
         reason: row.description, created_at: row.created_at
       }))
     });
   } catch (error) {
-    console.error('cash account fetch error', error.message);
+    console.error('cash account fetch error');
     errorResponse(res, 503, 'Cash account is temporarily unavailable.');
   }
 });
@@ -127,7 +143,7 @@ app.get('/api/cash/entitlements', identity, async (req, res) => {
     );
     res.json({ items: rows.rows });
   } catch (error) {
-    console.error('Cash entitlement query failed', error.message);
+    console.error('Cash entitlement query failed');
     errorResponse(res, 503, 'Entitlements temporarily unavailable.');
   }
 });
@@ -146,7 +162,7 @@ app.post('/api/cash/redeem', json, identity, async (req, res) => {
     return res.status(item.replayed ? 200 : 201).json(item);
   } catch (error) {
     if (error instanceof RedemptionError) return errorResponse(res, error.status, error.message);
-    console.error('Cash redemption failed', error.message);
+    console.error('Cash redemption failed');
     return errorResponse(res, 503, 'Unable to complete Cash redemption.');
   }
 });
@@ -200,7 +216,7 @@ app.post('/api/cash/checkout', json, identity, async (req, res) => {
     await client.query('COMMIT');
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
-    console.error('cash checkout reservation error', error.message);
+    console.error('cash checkout reservation error');
     return errorResponse(res, 503, 'Unable to reserve test checkout. Retry the same request.');
   } finally { client?.release(); }
   if (order.state !== 'pending') {
@@ -253,7 +269,7 @@ app.post('/api/cash/checkout', json, identity, async (req, res) => {
       throw Error('Unexpected checkout URL');
     res.json({ url:session.url, order_id:order.id, state:'pending', test_mode:true });
   } catch (error) {
-    console.error('stripe sandbox checkout error', error.message);
+    console.error('stripe sandbox checkout error');
     errorResponse(res, 503, 'Stripe test checkout is temporarily unavailable. Retry the same request.');
   }
 });
@@ -343,7 +359,7 @@ app.post('/api/cash/webhook', express.raw({ type: 'application/json', limit: '64
     res.json({ received: true });
   } catch (error) {
     if (client) await client.query('ROLLBACK').catch(() => {});
-    console.error('cash webhook deferred for investigation', event.id, event.type, error.message);
+    console.error('cash webhook deferred for investigation');
     errorResponse(res, 503, 'Webhook deferred for secure review.');
   } finally { client?.release(); }
 });
@@ -353,7 +369,9 @@ app.post('/api/cash/webhook', express.raw({ type: 'application/json', limit: '64
 attachAppCash(app, pool, process.env, authConfig, {account, catalog:redemptionCatalog, redemptionEnabled, checkoutEnabled});
 attachTransfers(app, pool, process.env, {identity,json,account,browserClient});
 attachTreasury(app, pool, process.env, authConfig, json);
+attachEstimates(app,pool,{identity,json,account});
 attachCashSite(app);
 
 const port = Number(process.env.PORT || 4242);
-app.listen(port, () => console.log('1AGE Cash sandbox API listening on port ' + port));
+export {pool};
+export const server=app.listen(port, () => console.log('1AGE Cash sandbox API listening on port ' + port));
