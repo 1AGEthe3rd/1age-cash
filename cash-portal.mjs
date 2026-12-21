@@ -1,21 +1,10 @@
-import {launch,bindCash} from './cash-entry.mjs';
-// Cash-native account actions over the *actual* approved 1AGE World runtime.
-// Never invent a replacement sphere, starfield, or generic Godot/WebGL fallback.
-
 import { initializeIdentity } from './cash-identity.mjs';
-const root = document.querySelector('#cash-scene');
 const status = document.querySelector('#cash-connection');
 const label = document.querySelector('#cash-balance');
 const caption = document.querySelector('#cash-balance-caption');
-const dialog = document.querySelector('#cash-panel');
 const content = document.querySelector('#cash-panel-content');
 const title = document.querySelector('#cash-panel-title');
-const hint = document.querySelector('#cash-hint');
-const actions = [...document.querySelectorAll('#cash-actions button')];
-const stationDialog = document.querySelector('#cash-stations');
-const walletTrigger = document.querySelector('#cash-core-label');
-const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
-const tabs = ['balance', 'add', 'send','receive','activity', 'use'];
+const tabs = ['balance', 'add', 'send','receive','activity'];
 const entryParams = new URLSearchParams(location.search);
 // Keep only allowlisted navigation preferences through Keycloak's existing
 // root callback; never store credentials or modify the registered redirect.
@@ -31,19 +20,15 @@ try {
   }
 } catch { /* Navigation recovery is optional, not an authentication mechanism. */ }
 const checkoutReturn = ['return','cancelled'].includes(entryParams.get('checkout'));
-const accountOnly = entryParams.get('view') === 'account' || checkoutReturn;
 const initialStation = checkoutReturn ? 'add' : tabs.includes(entryParams.get('station')) ? entryParams.get('station') : 'balance';
 const panelNav = document.querySelector('#cash-panel-nav');
 const panelButtons = [...panelNav.querySelectorAll('button')];
-document.body.classList.toggle('cash-account-only', accountOnly);
 let entryNotice = checkoutReturn ? (entryParams.get('checkout') === 'return'
   ? 'Returned from Stripe. Only a verified server transaction can credit Cash. Resume your test checkout to check its status.'
   : 'Checkout was closed. Resume your existing test checkout if you wish.') : '';
-
-const hologramMenu = document.querySelector('#oneage-hologram-menu');
-let panelTrigger = null, activePanel = 'balance', accountRevision = 0;
+let activePanel = 'balance', accountRevision = 0;
 let authState = 'loading';
-const state = { account: null, connected: false, checkoutEnabled: false, redemptionEnabled: false, busy: false, selected: 'balance' };
+const state = { account: null, connected: false, checkoutEnabled: false, busy: false, selected: 'balance' };
 const amount = n => {
   const digits=String(Math.abs(n)).padStart(3,'0');
   return (n<0?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2);
@@ -91,22 +76,28 @@ async function loadAccount() {
     status.textContent = info.suspended ? 'Account temporarily limited' : 'Account connected';
     status.classList.toggle('connected', !info.suspended);
     label.textContent = amount(Math.max(0, info.balance_minor));
-    caption.textContent = '1AGE Cash credits';
+    caption.textContent = 'Available balance';
     state.checkoutEnabled = info.checkout_test_enabled === true;
-    state.redemptionEnabled = info.redemption_enabled === true;
   } catch {
     if (revision !== accountRevision) return;
     state.connected = false;
     state.account = null;
     state.checkoutEnabled = false;
-    state.redemptionEnabled = false;
+
     status.classList.remove('connected');
-    status.textContent = 'Secure account not connected';
+    status.textContent = 'Signed out';
     label.textContent = '—';
-    caption.textContent = 'Sign in required for your balance';
+    caption.textContent = 'Available balance';
   }
 }
 function appendIdentityAction() {
+
+  if(publicSite){
+    const link=textNode('a','Sign in to 1AGE','panel-action');
+    link.href=host+'/?station='+activePanel+'&signin=1';
+    content.append(link);
+    return;
+  }
   const identity = window.OneAgeIdentity;
   if (!identity) { content.append(note(authState === 'loading' ? 'Connecting identity…' : 'Cash sign-in is unavailable. Reload to retry.')); return; }
   const signed = identity.signedIn();
@@ -117,7 +108,7 @@ function appendIdentityAction() {
     try {
       if (signed) await identity.logout();
       else {
-        try { sessionStorage.setItem(loginNavKey,JSON.stringify({view:accountOnly?'account':'world',station:state.selected})); } catch {}
+        try { sessionStorage.setItem(loginNavKey,JSON.stringify({station:state.selected})); } catch {}
         await identity.login();
       }
     } catch { content.append(note('Unable to complete sign-in or sign-out. Try again.')); }
@@ -129,7 +120,7 @@ function appendSandboxTransfers(mode='balance') {
   const scope=state.account?.checkout_scope;
   if(!state.account?.transfers_enabled||!scope||state.account.suspended) {content.append(note('Test transfers unavailable.'));return;}
   const region=textNode('section',undefined,'cash-transfer-panel');
-  region.append(textNode('h2','Send or receive test Cash'),paragraph('Sandbox credits only. Share your receive code with someone you trust. Confirm their code before sending.'));
+  region.append(paragraph(mode==='send'?'Check the recipient code before confirming.':'Share your code only with someone you trust.'));
   const receive=textNode('button','Show my receive code','panel-action');
   receive.type='button';
   const code=textNode('input');code.readOnly=true;code.hidden=true;code.setAttribute('aria-label','Your Cash receive code');
@@ -221,55 +212,21 @@ function appendRefresh() {
     button.disabled = true;
     const current = activePanel;
     await loadAccount();
-    if (dialog.open && activePanel === current) renderPanel(current);
+    if (activePanel === current) renderPanel(current);
   });
   content.append(button);
 }
-function activate(name, open = true) {
-  if (!tabs.includes(name)) name = 'balance';
-  state.selected = name;
-  for (const item of actions) item.setAttribute('aria-current', item.dataset.action === name ? 'true' : 'false');
-  hint.textContent = ({ send:'Send test Cash',receive:'Receive test Cash',balance:'See your available 1AGE Cash', add:'Add credits with a secure checkout', activity:'Review your Cash history', use:'Use Cash in eligible 1AGE apps' })[name];
-  if (open) renderPanel(name);
-}
-function renderPanel(name) {
-  activePanel = name;
-  panelNav.hidden = !tabs.includes(name);
-  for (const button of panelButtons) button.setAttribute('aria-current',button.dataset.panelStation === name ? 'true':'false');
-  title.textContent = ({balance:'Cash Balance',add:'Buy',send:'Send',receive:'Receive',activity:'History',use:'Use Cash',about:'About 1AGE Cash',menu:'1AGE'})[name] || '1AGE Cash';
-  // Restore focus to the original scene control, even after switching from
-  // the 1AGE hologram menu into its settings view while the dialog is open.
-  if (!dialog.open) panelTrigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+
+function renderPanel(name){
+  activePanel=state.selected=name;
+  for(const button of panelButtons)button.setAttribute('aria-current',String(button.dataset.panelStation===name));
+  title.textContent={balance:'',add:'Buy',send:'Send',receive:'Receive',activity:'History'}[name];
   content.replaceChildren();
-  hologramMenu?.setAttribute('aria-expanded', name === 'menu' ? 'true' : 'false');
-  if (name === 'menu') {
-    // Only Store and Blog belong in the universal first-party content group.
-    // Home and settings are separate utilities, not additional Store/Blog apps.
-    const links = textNode('nav', undefined, 'holo-menu-links');
-    links.setAttribute('aria-label', '1AGE Store and Blog');
-    for (const [name,href] of [['Store','https://1age.store/'],['Blog','https://1age.blog/']]) {
-      const anchor = textNode('a', name, 'holo-menu-link');
-      anchor.href = href; anchor.rel = 'noopener noreferrer';
-      links.append(anchor);
-    }
-    content.append(links);
-    const utilities = textNode('div', undefined, 'holo-menu-utilities');
-    const settings = textNode('button', 'Cash settings', 'holo-menu-utility');
-    settings.type='button'; settings.addEventListener('click',()=>renderPanel('about'));
-    const home = textNode('a','Back to 1AGE.com','holo-menu-utility');
-    home.href='https://1age.com/'; home.rel='noopener noreferrer';
-    utilities.append(settings,home);
-    content.append(utilities);
-    appendIdentityAction();
-  } else if (name === 'about') {
-    content.append(paragraph('1AGE Cash is an internal account credit for eligible experiences inside 1AGE. A wallet and blockchain address are not required.'));
-    content.append(paragraph('It is separate from the $1AGE cryptocurrency and from 1AGE Exchange. Cash is not a deposit, investment, or redeemable currency. Internal transfers, when enabled, are sandbox-only.'));
-  } else if (name === 'balance') {
-    content.append(textNode('div', state.connected ? amount(Math.max(0, state.account.balance_minor)) + ' Cash' : '—', 'panel-value'));
-    content.append(state.connected ? paragraph('Your balance is maintained by the secure server. Your transaction history is available in Activity.') : note('Sign in with your 1AGE account to see your server-maintained balance.'));
+  if(name==='balance'){
+    if(!state.connected)content.append(paragraph('Sign in to see your balance.'));
     if (state.account?.suspended) content.append(note('Spending and new credits are temporarily restricted pending review.'));
     appendIdentityAction();
-    appendRefresh();
+    if(state.connected)appendRefresh();
     if(state.account?.preview_claim_enabled && !state.account.preview_claimed && !state.account.suspended) {
       const claim=textNode('button','Claim 10 test Cash','panel-action');
       claim.type='button';
@@ -281,7 +238,7 @@ function renderPanel(name) {
           const result=await api('preview-claim',{});
           if(result.sandbox!==true||typeof result.claimed!=='boolean')throw Error('Unexpected preview claim response');
           await loadAccount();
-          if(dialog.open&&activePanel==='balance'&&state.account?.checkout_scope===scope){
+          if(activePanel==='balance'&&state.account?.checkout_scope===scope){
             renderPanel('balance');content.prepend(note(result.claimed?'10 test Cash credited. No monetary value.':'Preview credits already claimed.'));
           }
         }catch(error){if(claim.isConnected)content.append(note(error.message));}
@@ -289,18 +246,17 @@ function renderPanel(name) {
       });
       content.append(paragraph('One-time sandbox allocation. No payment or wallet needed. No monetary value.'),claim);
     }
-    appendSandboxTransfers();
   } else if(name==='send'||name==='receive'){
-    if(!state.connected)appendIdentityAction();
+    if(!state.connected){content.append(paragraph(name==='send'?'Sign in to send test Cash.':'Sign in for your receive code.'));appendIdentityAction();}
     else appendSandboxTransfers(name);
   } else if (name === 'add') {
-    content.append(paragraph('$1.00 USD buys 1.00 1AC for use inside 1AGE. No withdrawals or guaranteed redemption. Separate from $1AGE and experimental Devnet tokens.'));
-    content.append(paragraph('Staging only. Test credits have no monetary value and are not bank deposits or insured. Estimates expire automatically. No charge, cancellation or refund is required. Cash stores your account ID, estimates and ledger activity. Share receive codes only with people you trust.'));
-    content.append(note('SOL and native Solana USDC · Estimates only. No live payments. No Cash fee. Wallet network fees are extra.'));
+
+    content.append(paragraph('$1.00 USD = 1.00 1AC · No withdrawals or guaranteed redemption.'),note('SOL and USDC estimates only. Real payments are off.'));
     if(state.connected&&!state.account.suspended)showQuote();
-    content.append(paragraph('Choose a one-time amount. Payment processing and credit issuance must be verified by the server.'));
     if (entryNotice) content.append(note(entryNotice));
     if (!state.connected) appendIdentityAction();
+
+    if(!state.checkoutEnabled)return;
     const options = [500, 1000, 2000];
     // Store only a noncredential request ID and amount in this tab. The
     // server scopes it to the signed-in account; no tokens are persisted.
@@ -342,10 +298,10 @@ function renderPanel(name) {
             sessionStorage.removeItem(storageKey);
             entryNotice = '';
             await loadAccount();
-            if (dialog.open && activePanel === 'add') renderPanel('add');
-            if (dialog.open && activePanel === 'add') content.prepend(note(result.state === 'expired' ? 'The previous checkout expired. Choose an amount to start again.' : 'The original payment has been recorded. Your server balance has been refreshed.'));
+            if (activePanel === 'add') renderPanel('add');
+            if (activePanel === 'add') content.prepend(note(result.state === 'expired' ? 'The previous checkout expired. Choose an amount to start again.' : 'The original payment has been recorded. Your server balance has been refreshed.'));
           } else if (result.state === 'processing') {
-            if (dialog.open && activePanel === 'add') {
+            if (activePanel === 'add') {
               renderPanel('add');
               content.prepend(note('Payment is awaiting server verification. Resume this checkout to check again.'));
             }
@@ -356,7 +312,7 @@ function renderPanel(name) {
             return;
           }
         } catch (error) {
-          if (dialog.open && activePanel === 'add') {
+          if (activePanel === 'add') {
             renderPanel('add');
             content.prepend(note(error.message));
           }
@@ -367,10 +323,11 @@ function renderPanel(name) {
       });
       content.append(button);
     }
-    content.append(note(state.checkoutEnabled && state.connected ? 'Stripe sandbox only. No real cards or charges. Test credits cannot be spent as real value.' : 'Payment setup is not enabled on this site. The 3D interface is ready; secure account hosting, Stripe payment review, and webhooks must be completed first.'));
+
+    content.append(note('Stripe test mode only. Never enter real card details.'));
   } else if (name === 'activity') {
     if (!state.account) {
-      content.append(note('Sign in to a secure Cash account to see actual transactions. No sample transactions are displayed as real.'));
+      content.append(note('Sign in to view your transactions.'));
       appendIdentityAction();
     }
     else if (!state.account.transactions.length) content.append(paragraph('No transactions yet.'));
@@ -391,143 +348,35 @@ function renderPanel(name) {
       }
       content.append(list);
     }
-    appendRefresh();
-  } else if (name === 'use') {
-    content.append(paragraph('Redeem Cash for eligible first-party items. Prices and available items are controlled by the secure 1AGE Cash service, never by this page.'));
-    const items = textNode('section', undefined, 'cash-redemption-list');
-    items.setAttribute('aria-live', 'polite');
-    content.append(items);
-    if (!state.connected) {
-      items.append(note('A secure 1AGE account is required.'));
-      appendIdentityAction();
-    } else if (!state.redemptionEnabled) {
-      items.append(note('Cash purchases are not enabled. There are no live items available to redeem.'));
-    } else {
-      items.append(paragraph('Loading approved items…'));
-      // Only the authenticated server can issue a Cash entitlement. This never
-      // changes the displayed balance optimistically or fabricates delivery.
-      loadRedeemableItems(items);
-    }
-  }
-  if (!dialog.open) dialog.showModal();
-}
+    if(state.connected)appendRefresh();
 
-async function loadRedeemableItems(region) {
-  try {
-    const response = await api('catalog');
-    if (!region.isConnected || state.selected !== 'use' || !dialog.open) return;
-    region.replaceChildren();
-    if (!response.redemption_enabled || !Array.isArray(response.items) || !response.items.length) {
-      region.append(note('No approved Cash items are currently available.'));
-      return;
-    }
-    for (const item of response.items) {
-      if (!item || typeof item.sku !== 'string' || typeof item.name !== 'string' ||
-          !Number.isSafeInteger(item.price_minor) || item.price_minor <= 0) continue;
-      const row = textNode('div', undefined, 'cash-redemption-item');
-      row.append(textNode('strong', item.name));
-      row.append(paragraph(item.app + ' · ' + amount(item.price_minor) + ' Cash · One per account'));
-      const button = textNode('button', 'Review redemption', 'panel-action');
-      button.type = 'button';
-      button.disabled = !!state.account?.suspended;
-      let confirmed = false;
-      button.addEventListener('click', async () => {
-        if (state.busy || !state.connected || !!state.account?.suspended) return;
-        if (!confirmed) {
-          confirmed = true;
-          button.textContent = 'Confirm: spend ' + amount(item.price_minor) + ' Cash';
-          return;
-        }
-        state.busy = true;
-        button.disabled = true;
-        try {
-          const result = await api('redeem', {sku:item.sku,request_key:crypto.randomUUID()});
-          await loadAccount();
-          row.replaceChildren(note(result.replayed
-            ? 'This Cash purchase was already recorded.'
-            : 'Cash debited and entitlement recorded. Its availability inside the app must be verified separately.'));
-        } catch (error) {
-          row.prepend(note(error.message));
-          confirmed = false;
-          button.textContent = 'Review redemption';
-          button.disabled = false;
-        } finally { state.busy = false; }
-      });
-      row.append(button);
-      region.append(row);
-    }
-  } catch {
-    if (region.isConnected) region.replaceChildren(note('The approved Cash catalog is not available from the secure server.'));
   }
 }
-
-panelButtons.forEach(button => button.addEventListener('click',()=>activate(button.dataset.panelStation)));
-hologramMenu?.addEventListener('click', () => renderPanel('menu'));
-const closePanel = document.querySelector('#close-panel');
-if (accountOnly) {
-  closePanel.textContent = '3D Cash';
-  bindCash(closePanel,location.origin,station=>{
-    history.replaceState(null,'','/?view=account&station='+station);
-    activate(station);
-  });
-  closePanel.setAttribute('aria-label','Enter 3D Cash or hold for shortcuts');
-  dialog.addEventListener('cancel',event=>event.preventDefault());
-}
-closePanel.addEventListener('click', () => {
-  if (accountOnly) location.assign(location.pathname);
-  else dialog.close();
-});
-walletTrigger?.addEventListener('click', () => {
-  if (!stationDialog.open) stationDialog.showModal();
-});
-document.querySelector('#close-stations')?.addEventListener('click', () => stationDialog.close());
-stationDialog?.addEventListener('close', () => {
-  if (!dialog.open) walletTrigger.focus({preventScroll:true});
-});
-actions.forEach(button => button.addEventListener('click', () => {
-  stationDialog?.close();
-  walletTrigger?.focus({preventScroll:true});
-  activate(button.dataset.action);
-}));
-dialog.addEventListener('close', () => {
-  hologramMenu?.setAttribute('aria-expanded','false');
-  if (accountOnly) { activate(state.selected); return; }
-  panelTrigger?.focus({preventScroll:true});
-});
-document.addEventListener('keydown', event => {
-  if (event.key === 'Escape' && dialog.open) { if (!accountOnly) dialog.close(); }
-  else if (!dialog.open && !event.target.matches('input,textarea,button,a')) {
-    if (event.key === 'ArrowLeft' && stationDialog?.open) selectOffset(-1);
-    else if (event.key === 'ArrowRight' && stationDialog?.open) selectOffset(1);
-    else if ((event.key === 'Enter' || event.key === ' ') && stationDialog?.open) {
-      event.preventDefault(); stationDialog.close(); walletTrigger.focus({preventScroll:true}); activate(state.selected);
-    }
-  }
-});
-function selectOffset(delta) {
-  const index = tabs.indexOf(state.selected);
-  activate(tabs[(index + delta + tabs.length) % tabs.length], false);
-}
-
-if(accountOnly){document.body.classList.remove('cash-loading');activate(initialStation,true);}
-else {
-  bindCash(walletTrigger,location.origin,station=>activate(station));
-  launch(document.querySelector('#oneage-world'),()=>activate(initialStation,entryParams.has('station')));
-}
+const host='https://cash-api-staging.up.railway.app';
+const publicSite=location.origin!==host && !['localhost','127.0.0.1'].includes(location.hostname);
+for(const button of panelButtons) button.onclick=()=>renderPanel(button.dataset.panelStation);
+renderPanel(initialStation);
 async function syncIdentity() {
   // Invalidate an in-flight balance request immediately when identity changes.
   ++accountRevision;
-  state.account = null; state.connected = false; state.checkoutEnabled = false; state.redemptionEnabled = false;
-  label.textContent = '—'; caption.textContent = 'Sign in required for your balance';
-  status.classList.remove('connected'); status.textContent = 'Secure account not connected';
-  if (dialog.open) renderPanel(activePanel);
+  state.account = null; state.connected = false; state.checkoutEnabled = false;
+  label.textContent = '—'; caption.textContent = 'Available balance';
+  status.classList.remove('connected'); status.textContent = 'Signed out';
+  renderPanel(activePanel);
   await loadAccount();
-  if (dialog.open) renderPanel(activePanel);
+  renderPanel(activePanel);
 }
 window.addEventListener('oneage:identity-ready',()=>{void syncIdentity();});
-initializeIdentity().then(adapter=>{
-  if(accountOnly&&!checkoutReturn&&!location.hash)history.replaceState(null,'','/?view=account&station='+state.selected);
-  authState=adapter?'ready':'unavailable';if(dialog.open)renderPanel(activePanel);}).catch(()=>{authState='unavailable';void syncIdentity();});
+
+if(!publicSite)initializeIdentity().then(async adapter=>{
+  authState=adapter?'ready':'unavailable';
+  renderPanel(activePanel);
+  if(adapter && !adapter.signedIn() && entryParams.get('signin')==='1' && !entryParams.has('checkout') && !location.hash){
+    history.replaceState(null,'','/?station='+activePanel);
+    sessionStorage.setItem(loginNavKey,JSON.stringify({station:activePanel}));
+    await adapter.login();
+  }
+}).catch(()=>{authState='unavailable';void syncIdentity();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && window.OneAgeIdentity?.signedIn())void syncIdentity();});
 

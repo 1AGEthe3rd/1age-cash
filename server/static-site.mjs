@@ -1,7 +1,7 @@
 /**
  * Serve the approved 1AGE Cash static experience alongside /api/cash/*.
  * This allows one HTTPS origin for account tokens, Stripe webhooks and the
- * original embedded World, without exposing the server's source/configuration.
+ * lightweight wallet, without exposing the server's source/configuration.
  *
  * The existing GitHub Pages site remains unchanged until an authorized domain
  * cutover. NEVER serve the repository root with unfiltered express.static().
@@ -17,7 +17,7 @@ const routes = new Set([
   '/cash.js', '/app-home.js',
   '/virtual-entry.css', '/virtual-entry.mjs',
   '/interface-motion.css', '/search-toggle.js',
-  '/cash-engine.html', '/cash-entry.mjs', '/robots.txt'
+  '/cash-engine.html', '/robots.txt'
 ]);
 const directories = ['assets', 'apps', 'experiences/shared'];
 

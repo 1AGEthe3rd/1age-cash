@@ -23,88 +23,22 @@
   <meta name="twitter:title" content="1AGE Cash">
   <meta name="twitter:description" content="Digital cash for the 1AGE ecosystem.">
   <meta name="twitter:image" content="https://raw.githubusercontent.com/1AGEthe3rd/1age-cash/9760c34ccb0dbede74ed8957102c9326fd0edfb5/assets/cash-share.png">
-  <link rel="stylesheet" href="./cash-portal.css">
+  <link rel="stylesheet" href="./cash-portal.css?v=017">
 </head>
-<body class="cash-loading">
-  <main id="cash-app">
-    <!-- Real production Godot World. Do not replace with a fabricated globe, starfield or placeholder scene.
-         Do not grant fullscreen to the nested engine: it can enter browser top-layer fullscreen
-         automatically and make Cash holographic controls untouchable. The standalone World
-         link below retains the original direct-run fullscreen experience. -->
-    <div id="cash-scene" class="world-host" aria-label="Original 1AGE World cosmic environment">
-      <iframe id="oneage-world" title="Original 1AGE World · Cash destination"
-        sandbox="allow-scripts allow-pointer-lock allow-popups" data-world-src="/cash-engine.html?entry=cash"
-        allow="autoplay; gamepad" loading="eager"
-        referrerpolicy="strict-origin-when-cross-origin"></iframe>
-      <section id="cash-start">
-        <div id="coin" aria-hidden="true"></div>
-        <strong>1AGE Cash</strong>
-        <p id="world-status" role="status">Opening Cash…</p>
-        <a href="?view=account&amp;station=balance">Account only</a>
-      </section>
-      <a id="cash-lite-link" class="cash-lite-link" href="?view=account&amp;station=balance">Account only</a>
-      <a class="world-direct" href="https://1age.world/?platform=cash" target="_blank" rel="noopener noreferrer"
-        aria-label="Open the original 1AGE World in a new tab">Open World <span aria-hidden="true">↗</span></a>
-    </div>
-    <header class="cash-header" aria-label="Cash account status">
-      <span id="cash-connection" class="connection" role="status">Secure account not connected</span>
-    </header>
-    <!-- Official monogram as an interactive spatial hologram, not a fixed header icon.
-         The real Godot 1AGE World remains the ONLY cosmic environment. -->
-    <button id="oneage-hologram-menu" class="hologram-menu" type="button"
-      aria-label="Open 1AGE hologram menu" aria-haspopup="dialog" aria-controls="cash-panel"
-      aria-expanded="false" title="1AGE menu">
-      <span class="holo-column" aria-hidden="true"></span>
-      <span class="holo-orbit" aria-hidden="true"></span>
-      <span class="holo-face" aria-hidden="true">
-        <img src="./assets/1age-logo.svg" alt="">
-      </span>
-      <span class="holo-shadow" aria-hidden="true"></span>
-    </button>
-    <!-- The account hologram itself opens four Cash stations.
-         Keep the original World's gamepad and center controls fully unobstructed. -->
-    <button id="cash-core-label" class="core-label cash-wallet-trigger" type="button"
-      aria-haspopup="dialog" aria-controls="cash-stations" aria-label="Open Cash stations">
-      <span class="eyebrow">YOUR CASH</span>
-      <strong id="cash-balance" aria-live="polite">—</strong>
-      <span id="cash-balance-caption">Sign in required for your balance</span>
-      <span class="cash-open-cue" aria-hidden="true">SELECT ◇</span>
-    </button>
-    <dialog id="cash-stations" aria-labelledby="cash-stations-title">
-      <div class="station-heading">
-        <span class="eyebrow">1AGE CASH</span>
-        <button id="close-stations" type="button" class="round-button" aria-label="Close Cash stations">×</button>
-      </div>
-      <h2 id="cash-stations-title">Choose a station</h2>
-      <nav id="cash-actions" aria-label="Cash stations">
-        <button type="button" data-action="balance" aria-current="true">Balance</button>
-        <button type="button" data-action="add">Buy</button>
-        <button type="button" data-action="send">Send</button>
-        <button type="button" data-action="receive">Receive</button>
-        <button type="button" data-action="activity">History</button>
-        <button type="button" data-action="use">Use Cash</button>
-      </nav>
-    </dialog>
-    <p class="hint" id="cash-hint">Explore the real 1AGE World. Open a Cash station to manage credits.</p>
-    <dialog id="cash-panel" aria-labelledby="cash-panel-title">
-      <div class="panel-heading">
-        <span class="eyebrow">1AGE CASH</span>
-        <button id="close-panel" type="button" class="round-button" aria-label="Close panel">×</button>
-      </div>
-      <h1 id="cash-panel-title">Your Cash</h1>
-      <nav id="cash-panel-nav" aria-label="Switch Cash station">
-        <button type="button" data-panel-station="balance">Balance</button>
-        <button type="button" data-panel-station="add">Buy</button>
-        <button type="button" data-panel-station="send">Send</button>
-        <button type="button" data-panel-station="receive">Receive</button>
-        <button type="button" data-panel-station="activity">History</button>
-        <button type="button" data-panel-station="use">Use Cash</button>
-      </nav>
-      <div id="cash-panel-content"></div>
-      <p class="disclosure">Internal credits only · Not a bank account, cryptocurrency, or withdrawable cash.</p>
-    </dialog>
-    <noscript><p class="noscript-note">JavaScript is needed for the 3D Cash environment. 1AGE Cash does not accept payments on this page without a secure backend.</p></noscript>
-  </main>
-  <script type="module" src="./cash-portal.mjs"></script>
-</body>
-</html>
+<body>
+<main>
+<header><a href="https://1age.com/" aria-label="1AGE home"><img width="31" height="31" src="/assets/app-icons/cash.svg" alt="">1AGE Cash</a><span>Test mode</span></header>
+<section class="wallet">
+<div class="card"><div class="coin"><img alt="" src="/assets/app-icons/cash.svg"></div>
+<div id="cash-balance-caption">Available balance</div>
+<div class="value"><strong id="cash-balance">—</strong> <b>1AC</b></div>
+<small id="cash-connection">Signed out</small></div>
+<nav id="cash-panel-nav" aria-label="Cash">
+<button data-panel-station="balance"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h17v14H3zM3 6l13-4v4M20 11h-6v4h6"/></svg>Balance</button>
+<button data-panel-station="add"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16M4 12h16"/></svg>Buy</button>
+<button data-panel-station="send"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19L19 5M6 5h13v13"/></svg>Send</button>
+<button data-panel-station="receive"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 5L5 19M5 6v13h13"/></svg>Receive</button>
+<button data-panel-station="activity"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6L3 9M3 4v5h5M12 7v5l4 2"/></svg>History</button>
+</nav></section><section class="detail"><h1 id="cash-panel-title"></h1><div id="cash-panel-content" aria-live="polite"></div></section>
+<footer>Test credits have no monetary value.</footer></main>
+<script type="module" src="/cash-portal.mjs?v=017"></script></body></html>

@@ -1,4 +1,4 @@
-// Official Keycloak adapter; credentials stay in SDK memory, not the World iframe.
+// Official Keycloak adapter; credentials stay in SDK memory, never in persistent storage.
 export function createCashIdentity({ sdk, origin, notify = () => {} }) {
   const redirectUri = new URL('/', origin).href;
   let ready = false, signedOut = false, refreshing = null;

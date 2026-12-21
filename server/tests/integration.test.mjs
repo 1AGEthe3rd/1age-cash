@@ -64,12 +64,13 @@ if (!url) {
       child.stderr.on('data',d=>logs+=d.toString());
       child.stdout.on('data',d=>logs+=d.toString());
       await waitUntilReady();
-      // Future same-origin hosting must serve the original cosmic Cash entry
+      // The account host must serve the lightweight Cash entry
       // without exposing private server source files or database migrations.
       const site = await fetch('http://127.0.0.1:4329/');
       assert.equal(site.status, 200);
       const markup = await site.text();
-      assert.ok(markup.includes('https://1age.world/?platform=cash'));
+      assert.ok(markup.includes('id="cash-balance"'));
+      assert.doesNotMatch(markup,/1age\.world|webgl|godot|iframe|cash-engine/i);
       assert.ok(markup.includes('cash-portal.mjs'));
       assert.equal((await fetch('http://127.0.0.1:4329/server/index.mjs')).status,404);
       assert.equal((await fetch('http://127.0.0.1:4329/server/schema.sql')).status,404);
