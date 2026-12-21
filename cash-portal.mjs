@@ -108,7 +108,7 @@ async function loadAccount() {
 }
 function appendIdentityAction() {
   const identity = window.OneAgeIdentity;
-  if (!identity) { content.append(note(authState === 'loading' ? 'Connecting identity…' : 'Secure sign-in is unavailable on this preview.')); return; }
+  if (!identity) { content.append(note(authState === 'loading' ? 'Connecting identity…' : 'Cash sign-in is unavailable. Reload to retry.')); return; }
   const signed = identity.signedIn();
   const button = textNode('button',signed ? 'Sign out' : 'Sign in to 1AGE','panel-action');
   button.type = 'button';

@@ -47,7 +47,7 @@ test('signed Cash API, concurrent account opening, private receipts, expiring co
     CASH_ENABLE_TRANSFERS:'true',CASH_ENABLE_PREVIEW_CLAIMS:'true',CASH_ENABLE_TEST_CHECKOUT:'false'});
   let server,pool;
   try{
-    for(const file of ['schema.sql',...['003_treasury_sandbox','009_cash_transfers_sandbox','013_receive_codes','014_preview_claims','016_cash'].map(n=>'migrations/'+n+'.sql')])
+    for(const file of ['schema.sql',...['003_treasury_sandbox','009_cash_transfers_sandbox','013_receive_codes','014_preview_claims','016_cash','016_payment_routes'].map(n=>'migrations/'+n+'.sql')])
       await db.query(await readFile(new URL('../'+file,import.meta.url),'utf8'));
     ({server,pool}=await import('../index.mjs'));
     const a=await sign('account-001'),b=await sign('account-002');

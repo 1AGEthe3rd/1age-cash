@@ -1,8 +1,9 @@
-import {randomUUID,randomBytes} from 'node:crypto';
-import bs58 from 'bs58';
+import {randomUUID} from 'node:crypto';
+import {amount,newReference,decimals} from './solana-pay.mjs';
+export {amount};
 import {validReceiveCode} from './transfers.mjs';
 
-export const decimals={SOL:9,USDC:6};
+
 export function validate(cents,asset){
   if(!['SOL','USDC'].includes(asset)||!Number.isSafeInteger(cents)||cents<100||cents>10000)
     throw new TypeError('Invalid purchase');
@@ -17,10 +18,6 @@ export function unitsFor(cents,asset,price){
   const units=(numerator+divisor-1n)/divisor;
   if(units>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Out of range');
   return units.toString();
-}
-export function amount(order){
-  const n=decimals[order.asset], raw=String(order.units).padStart(n+1,'0');
-  return raw.slice(0,-n)+'.'+raw.slice(-n);
 }
 async function spot(asset){
   const r=await fetch('https://api.coinbase.com/v2/prices/'+asset+'-USD/spot',{
@@ -53,7 +50,7 @@ export function attachEstimates(app,pool,{identity,json,account}){
       let order=(await pool.query('SELECT * FROM cash_crypto_orders WHERE owner_id=$1 AND request_id=$2',keys)).rows[0];
       if(!order){
         const price=await spot(asset);
-        const reference=bs58.encode(randomBytes(32));
+        const reference=newReference();
         const result=await pool.query(`INSERT INTO cash_crypto_orders
           (owner_id,request_id,id,reference,cents,asset,usd_price,units)
           VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(owner_id,request_id)

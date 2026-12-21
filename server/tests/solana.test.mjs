@@ -1,3 +1,4 @@
+import {routeFor,newReference} from '../solana-pay.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
@@ -77,7 +78,7 @@ test('concurrent settlement, exception audit, claim and transfer replay on dispo
   try{
     await c.query('CREATE SCHEMA '+schema);
     await c.query('SET search_path TO '+schema);
-    for(const file of ['schema.sql',...['003_treasury_sandbox','009_cash_transfers_sandbox','013_receive_codes','014_preview_claims','016_cash','016_cash'].map(n=>'migrations/'+n+'.sql')])
+    for(const file of ['schema.sql',...['003_treasury_sandbox','009_cash_transfers_sandbox','013_receive_codes','014_preview_claims','016_cash','016_payment_routes','016_cash','016_payment_routes'].map(n=>'migrations/'+n+'.sql')])
       await c.query(await readFile(new URL('../'+file,import.meta.url),'utf8'));
     const db=new pg.Pool({connectionString:process.env.TEST_DATABASE_URL,options:'-c search_path='+schema});
     try{
@@ -95,6 +96,11 @@ test('concurrent settlement, exception audit, claim and transfer replay on dispo
       await Promise.all(Array.from({length:6},()=>reconcile(db,id,sig,call)));
       assert.equal((await c.query("SELECT count(*) FROM cash_ledger")).rows[0].count,'1');
       assert.deepEqual(await scanOrder(db,id,call),['paid']);
+      assert.deepEqual(await routeFor(db,reference),{product:'cash',order_id:id,subject_id:'a',settled_signature:sig});
+      const other=newReference();
+      await db.query("INSERT INTO solana_pay_routes VALUES($1,'fixture',$2,'b',NULL)",[other,id]);
+      await assert.rejects(db.query("UPDATE solana_pay_routes SET settled_signature=$1 WHERE reference=$2",[sig,other]),{code:'23505'});
+      await assert.rejects(db.query("INSERT INTO solana_pay_routes VALUES($1,'fixture',$2,'b',NULL)",[reference,randomUUID()]),{code:'23505'});
       const late=bs58.encode(randomBytes(64)),tx=transaction(false,3n);
       tx.transaction.signatures=[late];
       assert.equal(await reconcile(db,id,late,async method=>method==='getGenesisHash'?genesis:tx),'underpaid');
