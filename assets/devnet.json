@@ -1,0 +1,13 @@
+{
+  "name": "1AGE Cash",
+  "symbol": "1AC",
+  "description": "Digital cash for the 1AGE ecosystem.",
+  "image": "https://raw.githubusercontent.com/1AGEthe3rd/1age-cash/9760c34ccb0dbede74ed8957102c9326fd0edfb5/assets/cash-512.png",
+  "external_url": "https://1age.cash",
+  "attributes": [
+    {
+      "trait_type": "Network",
+      "value": "Experimental Solana Devnet only"
+    }
+  ]
+}
