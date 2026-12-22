@@ -18,3 +18,16 @@ test('refresh failure clears identity and does not return expired credentials',a
   await adapter.init();sdk.authenticated=true;sdk.token='expired';sdk.updateToken=async()=>{throw Error('expired');};
   assert.equal(await adapter.getAccessToken(),null);assert.equal(adapter.signedIn(),false);
 });
+
+for(const origin of ['https://lucid-healing-production-fa51859a.up.railway.app','https://cash-api-staging.up.railway.app']){
+  test('Cash keeps login and logout on '+origin,async()=>{
+    const sdk=mock(),adapter=createCashIdentity({sdk,origin});
+    await adapter.init();
+    await adapter.login();
+    sdk.authenticated=true;
+    sdk.token='test';
+    await adapter.logout();
+    for(const options of [sdk.opts,sdk.loginOpts,sdk.logoutOpts])assert.equal(options.redirectUri,origin+'/');
+    assert.equal(await adapter.getAccessToken(),null);
+  });
+}

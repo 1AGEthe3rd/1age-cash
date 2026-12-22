@@ -91,13 +91,6 @@ async function loadAccount() {
   }
 }
 function appendIdentityAction() {
-
-  if(publicSite){
-    const link=textNode('a','Sign in to 1AGE','panel-action');
-    link.href=host+'/?station='+activePanel+'&signin=1';
-    content.append(link);
-    return;
-  }
   const identity = window.OneAgeIdentity;
   if (!identity) { content.append(note(authState === 'loading' ? 'Connecting identity…' : 'Cash sign-in is unavailable. Reload to retry.')); return; }
   const signed = identity.signedIn();
@@ -352,8 +345,6 @@ function renderPanel(name){
 
   }
 }
-const host='https://cash-api-staging.up.railway.app';
-const publicSite=location.origin!==host && !['localhost','127.0.0.1'].includes(location.hostname);
 for(const button of panelButtons) button.onclick=()=>renderPanel(button.dataset.panelStation);
 renderPanel(initialStation);
 async function syncIdentity() {
@@ -368,7 +359,7 @@ async function syncIdentity() {
 }
 window.addEventListener('oneage:identity-ready',()=>{void syncIdentity();});
 
-if(!publicSite)initializeIdentity().then(async adapter=>{
+initializeIdentity().then(async adapter=>{
   authState=adapter?'ready':'unavailable';
   renderPanel(activePanel);
   if(adapter && !adapter.signedIn() && entryParams.get('signin')==='1' && !entryParams.has('checkout') && !location.hash){
