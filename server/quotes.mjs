@@ -19,7 +19,7 @@ export function unitsFor(cents,asset,price){
   if(units>BigInt(Number.MAX_SAFE_INTEGER))throw Error('Out of range');
   return units.toString();
 }
-async function spot(asset){
+export async function spot(asset){
   const r=await fetch('https://api.coinbase.com/v2/prices/'+asset+'-USD/spot',{
     redirect:'error',signal:AbortSignal.timeout(5000),cache:'no-store'
   });

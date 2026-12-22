@@ -5,6 +5,7 @@
  * - Same-origin API expected behind a dedicated HTTPS reverse proxy.
  * - Production deployment forbidden pending payment-provider and legal review.
  */
+import {attachPilot} from './founder-payment.mjs';
 import {attachEstimates} from './quotes.mjs';
 import express from 'express';
 import pg from 'pg';
@@ -370,6 +371,7 @@ attachAppCash(app, pool, process.env, authConfig, {account, catalog:redemptionCa
 attachTransfers(app, pool, process.env, {identity,json,account,browserClient});
 attachTreasury(app, pool, process.env, authConfig, json);
 attachEstimates(app,pool,{identity,json,account});
+attachPilot(app,pool,{identity,json});
 attachCashSite(app);
 
 const port = Number(process.env.PORT || 4242);

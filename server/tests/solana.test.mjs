@@ -1,3 +1,4 @@
+import {approved,reserve,receipt} from '../founder-payment.mjs';
 import {routeFor,newReference} from '../solana-pay.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
@@ -111,10 +112,51 @@ test('concurrent settlement, exception audit, claim and transfer replay on dispo
       await Promise.all([send(),send()]);
       await assert.rejects(db.query("SELECT cash_transfer_sandbox('b','a',$1,9999)",[randomUUID()]));
       assert.deepEqual((await c.query('SELECT balance_minor FROM cash_accounts ORDER BY owner_id')).rows.map(r=>r.balance_minor),['199','901']);
+      const ticket=await receipt(db,'a',id);
+      assert.equal(ticket.cash,'1.00');
+      assert.equal(ticket.signature,sig);
+      assert.equal(await receipt(db,'b',id),null);
+      await assert.rejects(reserve(db,'a',randomUUID(),'1'));
+      await db.query("INSERT INTO cash_accounts(owner_id) VALUES('pilot')");
+      const keyTrial=randomUUID();
+      const trials=await Promise.all(Array.from({length:4},()=>reserve(db,'pilot',keyTrial,'1')));
+      assert.equal(new Set(trials.map(t=>t.id)).size,1);
+      const pilot=trials[0],proof=bs58.encode(randomBytes(64));
+      const txPilot=transaction(true,1000000n);
+      txPilot.blockTime=Math.floor(pilot.created_at.getTime()/1000);
+      txPilot.transaction.message.accountKeys[5]=pilot.reference;
+      txPilot.transaction.signatures=[proof];
+      const verify=async method=>{
+        if(method==='getGenesisHash')return genesis;
+        if(method==='getMultipleAccounts')return {value:[
+          {owner:token,data:{parsed:{info:{decimals:6,isInitialized:true}}}},
+          {owner:token,data:{parsed:{info:{mint,owner:treasury,state:'initialized'}}}}]};
+        assert.equal(method,'getTransaction');
+        return txPilot;
+      };
+      await Promise.all(Array.from({length:4},()=>reconcile(db,pilot.id,proof,verify)));
+      const paid=await receipt(db,'pilot',pilot.id);
+      assert.equal(paid.amount,'1.000000');
+      assert.equal(paid.signature,proof);
+      assert.equal(paid.cash,'1.00');
+      assert.equal((await db.query("SELECT balance_minor FROM cash_accounts WHERE owner_id='pilot'")).rows[0].balance_minor,'100');
+      await assert.rejects(reserve(db,'pilot',keyTrial,'1'));
     }finally{await db.end();}
   }finally{
     if(c.getTransactionStatus?.() === "E")await c.query("ROLLBACK");
     await c.query('DROP SCHEMA '+schema+' CASCADE');
     c.release();await pool.end();
   }
+});
+test('trial requires founder, production isolation, approvals and no test issuance',()=>{
+ const env={NODE_ENV:'production',RAILWAY_ENVIRONMENT_NAME:'production',CASH_PAYMENT_NETWORK:'mainnet-beta',
+ CASH_PILOT_AUTHORIZATION:'APPROVE_ONE_1AC_USDC_TEST',CASH_SECURITY_REVIEW:'verified',CASH_MERCHANT_REVIEW:'verified',
+ CASH_SETTLEMENT_REVIEW:'verified',CASH_LEDGER_ISOLATED:'verified',AUTH_ISSUER:'https://issuer.test',
+ CASH_FOUNDER_SUBJECT:'founder',CASH_PILOT_ID:randomUUID()};
+ const owner=env.AUTH_ISSUER+'#founder';
+ assert(approved(env,owner));
+ assert(!approved(env,'other'));
+ for(const k of Object.keys(env))assert(!approved({...env,[k]:''},owner));
+ for(const patch of [{CASH_PAYMENT_NETWORK:'devnet'},{CASH_ENABLE_PREVIEW_CLAIMS:'true'},{RAILWAY_ENVIRONMENT_NAME:'staging'}])
+   assert(!approved({...env,...patch},owner));
 });
