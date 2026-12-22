@@ -5,6 +5,7 @@
  * - Same-origin API expected behind a dedicated HTTPS reverse proxy.
  * - Production deployment forbidden pending payment-provider and legal review.
  */
+import {productionConfig} from './production.mjs';
 import {attachPilot} from './founder-payment.mjs';
 import {attachEstimates} from './quotes.mjs';
 import express from 'express';
@@ -23,10 +24,11 @@ import { attachTransfers } from './transfers.mjs';
 import { attachTreasury } from './treasury.mjs';
 import { attachCashSite } from './static-site.mjs';
 
-const required = ['DATABASE_URL', 'AUTH_ISSUER', 'AUTH_AUDIENCE', 'AUTH_JWKS_URL'];
-for (const key of required) if (!process.env[key]) throw Error('Missing required environment configuration: ' + key);
-const authConfig = identityConfig(process.env);
-const browserClient = process.env.AUTH_BROWSER_CLIENT_ID || '';
+const production=process.env.NODE_ENV==='production'||process.env.RAILWAY_ENVIRONMENT_NAME==='production';
+const authEnv=production?productionConfig(process.env):process.env;
+if(!process.env.DATABASE_URL)throw Error('DATABASE_URL required');
+const authConfig=identityConfig(authEnv);
+const browserClient=authConfig.browserClient;
 if (browserClient && browserClient !== '1age-cash') throw Error('Unexpected Cash browser client');
 
 const checkoutEnabled = process.env.CASH_ENABLE_TEST_CHECKOUT === 'true';
@@ -92,7 +94,15 @@ async function account(ownerId, client = pool) {
   return result.rows[0];
 }
 
-app.get('/healthz', (req, res) => res.json({ status: 'sandbox', accepts_live_payments: false }));
+app.get('/healthz', async (req,res)=>{
+  if(production){
+    try{await pool.query('SELECT 1 FROM cash_accounts,cash_ledger,cash_crypto_orders,cash_payment_audit,solana_pay_routes LIMIT 0');}
+    catch{return res.status(503).json({status:'unavailable',accepts_live_payments:false});}
+  }
+  res.json({status:production?'payments-disabled':'sandbox',accepts_live_payments:false});
+});
+if(production)app.use('/api/cash',(req,res,next)=>
+  ['GET','HEAD'].includes(req.method)?next():res.status(403).json({error:'Payments disabled'}));
 app.get('/api/cash/identity-config', (req, res) => {
   if (!browserClient) return res.json({enabled:false});
   res.json({enabled:true, issuer:authConfig.issuer, clientId:browserClient});
@@ -376,4 +386,4 @@ attachCashSite(app);
 
 const port = Number(process.env.PORT || 4242);
 export {pool};
-export const server=app.listen(port, () => console.log('1AGE Cash sandbox API listening on port ' + port));
+export const server=app.listen(port, () => console.log('1AGE Cash API listening on port ' + port));
