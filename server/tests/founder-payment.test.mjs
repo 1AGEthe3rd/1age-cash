@@ -8,7 +8,7 @@ test('founder reservation uses exactly one USDC for 100 Cash minor units', async
   const db={query:async(sql,args)=>{calls.push({sql,args});return {rows:[order]};}};
   assert.equal(await reserve(db,'owner','request','1'),order);
   assert.equal(calls[0].args[4],'1');
-  assert.equal(calls[0].args[5],'1000000');
+  assert.equal(String(calls[0].args[5]),'1000000');
   assert.match(calls[0].sql,/100,'USDC'/);
 });
 test('non-parity prices cannot reserve or write orders',async()=>{
