@@ -1,7 +1,7 @@
 // A single, explicitly approved 1AC trial. No public checkout switch.
 import {randomUUID} from 'node:crypto';
 import {newReference} from './solana-pay.mjs';
-import {spot,unitsFor,amount} from './quotes.mjs';
+import {unitsFor,amount} from './quotes.mjs';
 import {walletRequest,scanOrder,treasury,mint} from './solana.mjs';
 
 export function approved(env,owner){
@@ -32,7 +32,7 @@ export async function receipt(db,owner,id){
 
 export async function reserve(db,owner,request,price){
   const units=unitsFor(100,'USDC',price);
-  if(BigInt(units)<980000n||BigInt(units)>1020000n)throw Error('Price outside pilot bounds');
+  if(price!=='1'||BigInt(units)!==1000000n)throw Error('Price outside pilot bounds');
   const args=[owner,request];
   await db.query(`INSERT INTO cash_crypto_orders(owner_id,request_id,id,reference,cents,asset,usd_price,units,state)
     SELECT $1,$2,$3,$4,100,'USDC',$5,$6,'pending' FROM cash_accounts
@@ -63,7 +63,7 @@ export function attachPilot(app,pool,{identity,json},env=process.env){
         return res.json(await receipt(pool,req.ownerId,o.id));
       }
       if(req.body?.action!=='quote'||req.body.confirm!=='1.00 1AC')return res.sendStatus(400);
-      const o=await reserve(pool,...args,await spot('USDC'));
+      const o=await reserve(pool,...args,'1');
       const request=await walletRequest(o);
       return res.json({...request,id:o.id,network:'mainnet-beta',treasury,mint,asset:o.asset,
         amount:amount(o),cash:'1.00',expires:o.expires_at,fees:'Wallet network fee extra. Review before signing.'});
