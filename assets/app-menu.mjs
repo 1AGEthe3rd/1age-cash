@@ -5,8 +5,8 @@ const icon={
  Social:'M7 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M22 7a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M14.5 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 1 1 5 0M7 7h10M6 9l5 7m7-7-5 7',
  Back:'M20 12H4m7-7-7 7 7 7'
 };
-const main=['Studio','Cash','Logo','Plus','Social'];
-const urls={Home:'https://1age.com/',Studio:'https://1agethe3rd.com/',Cash:'https://1age.cash/',Plus:'https://1age.plus/?src=home',GitHub:'https://github.com/1AGEthe3rd/1age',NNB:'https://nonamebesuto.com/',NLC:'https://northleftchef.com/'};
+const main=['Studio','Cash','Logo','Gold','Plus','Social'];
+const urls={Gold:'https://1age.gold/',Home:'https://1age.com/',Studio:'https://1agethe3rd.com/',Cash:'https://1age.cash/',Plus:'https://1age.plus/?src=home',GitHub:'https://github.com/1AGEthe3rd/1age',NNB:'https://nonamebesuto.com/',NLC:'https://northleftchef.com/'};
 class AppMenu extends HTMLElement {
  connectedCallback(){
   if(!this.shadowRoot)this.build();
@@ -47,6 +47,9 @@ class AppMenu extends HTMLElement {
   nav>*:hover span{border-color:#1bfd9c}
   @media(max-height:470px){:host{--size:42px}}
   @media(prefers-reduced-motion:no-preference){nav>*>span{animation:spread .24s ease-out} @keyframes spread{from{transform:translateX(var(--origin)) scale(.6);opacity:.15}}}
+  nav .gold span{border-color:#dfbd75;background:#050505}
+  nav .gold:active span{background:#dfbd75}
+  nav .gold:active img{filter:brightness(0)}
   </style><button type="button" class="brand" aria-label="1AGE menu" aria-expanded="false" aria-controls="links"><img alt=""></button><nav id="links" aria-label="1AGE" hidden></nav>`;
   const brand=root.querySelector('.brand'),nav=root.querySelector('nav');
   brand.firstChild.src=new URL('./1age-logo.svg',import.meta.url);
@@ -83,6 +86,12 @@ class AppMenu extends HTMLElement {
     const circle=document.createElement('span');
     circle.setAttribute('aria-hidden','true');
     if(icon[name])circle.innerHTML='<svg viewBox="0 0 24 24"><path d="'+icon[name]+'"/></svg>';
+    else if(name==='Gold'){
+     node.className='gold';
+     node.setAttribute('aria-label','1AGE Gold');
+     const img=new Image();img.alt='';img.src=new URL('./1ag.svg',import.meta.url);
+     circle.append(img);
+    }
     else if(name==='Studio'){
      const img=new Image();img.alt='';img.src='https://1agethe3rd.com/assets/1agethe3rd-logo.png';
      img.onerror=()=>circle.textContent='III';circle.append(img);
