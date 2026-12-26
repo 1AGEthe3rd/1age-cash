@@ -50,6 +50,9 @@ class AppMenu extends HTMLElement {
   nav .gold span{border-color:#dfbd75;background:#050505}
   nav .gold:active span{background:#dfbd75}
   nav .gold:active img{filter:brightness(0)}
+  .studio-mark span,.gold span{position:relative;overflow:hidden}
+  .studio-mark img,.gold img{position:absolute;inset:0;margin:auto;width:100%;height:100%;transform:scale(1.13)}
+  .studio-mark img{transform:scale(1.38)}
   </style><button type="button" class="brand" aria-label="1AGE menu" aria-expanded="false" aria-controls="links"><img alt=""></button><nav id="links" aria-label="1AGE" hidden></nav>`;
   const brand=root.querySelector('.brand'),nav=root.querySelector('nav');
   brand.firstChild.src=new URL('./1age-logo.svg',import.meta.url);
@@ -93,6 +96,7 @@ class AppMenu extends HTMLElement {
      circle.append(img);
     }
     else if(name==='Studio'){
+     node.className='studio-mark';
      const img=new Image();img.alt='';img.src='https://1agethe3rd.com/assets/1agethe3rd-logo.png';
      img.onerror=()=>circle.textContent='III';circle.append(img);
      node.title='Hold or press ↓ for studio links';

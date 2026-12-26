@@ -1,0 +1,16 @@
+/* Shared home controls. Keep the original orbit dimensions and accents. */
+.age-live[href] {
+  position:fixed;left:max(14px,env(safe-area-inset-left));top:max(14px,env(safe-area-inset-top));
+  width:clamp(40px,7vmin,58px);height:clamp(40px,7vmin,58px);
+  display:grid;place-items:center;box-sizing:border-box;padding:0;margin:0;
+  border:2px solid #ff3047;border-radius:50%;background:#000;box-shadow:none;
+  z-index:55;transition:opacity .22s ease,scale .22s ease;touch-action:manipulation;
+}
+.age-live[href]::before{content:'';width:48%;aspect-ratio:1;border-radius:50%;background:#ff3047}
+.age-live[href][aria-hidden=true]{opacity:0;scale:.86;pointer-events:none}
+.age-live[href]:focus-visible{outline:2px solid white;outline-offset:3px}
+@media(prefers-reduced-motion:reduce){.age-live[href]{transition:none}}
+
+body:has(app-menu[open]) .age-live{display:none}
+body:has(#actions) .age-live{width:42px;height:42px}
+body:has(#world-intro) .age-live{z-index:120}
