@@ -23,12 +23,9 @@ const checkoutReturn = ['return','cancelled'].includes(entryParams.get('checkout
 const initialStation = checkoutReturn ? 'add' : tabs.includes(entryParams.get('station')) ? entryParams.get('station') : 'balance';
 const panelNav = document.querySelector('#cash-panel-nav');
 const panelButtons = [...panelNav.querySelectorAll('button')];
-let entryNotice = checkoutReturn ? (entryParams.get('checkout') === 'return'
-  ? 'Returned from Stripe. Only a verified server transaction can credit Cash. Resume your test checkout to check its status.'
-  : 'Checkout was closed. Resume your existing test checkout if you wish.') : '';
 let activePanel = 'balance', accountRevision = 0;
 let authState = 'loading';
-const state = { account: null, connected: false, checkoutEnabled: false, busy: false, selected: 'balance' };
+const state = { account: null, connected: false, busy: false, selected: 'balance' };
 const amount = n => {
   const digits=String(Math.abs(n)).padStart(3,'0');
   return (n<0?'-':'')+digits.slice(0,-2)+'.'+digits.slice(-2);
@@ -77,12 +74,12 @@ async function loadAccount() {
     status.classList.toggle('connected', !info.suspended);
     label.textContent = amount(Math.max(0, info.balance_minor));
     caption.textContent = 'Available balance';
-    state.checkoutEnabled = info.checkout_test_enabled === true;
+
   } catch {
     if (revision !== accountRevision) return;
     state.connected = false;
     state.account = null;
-    state.checkoutEnabled = false;
+
 
     status.classList.remove('connected');
     status.textContent = 'Signed out';
@@ -213,13 +210,30 @@ function appendRefresh() {
 function renderPanel(name){
   activePanel=state.selected=name;
   for(const button of panelButtons)button.setAttribute('aria-current',String(button.dataset.panelStation===name));
-  title.textContent={balance:'',add:'Buy',send:'Send',receive:'Receive',activity:'History'}[name];
+  title.textContent={balance:'',add:'Purchase information',send:'Send',receive:'Receive',activity:'History'}[name];
   content.replaceChildren();
   if(name==='balance'){
     if(!state.connected)content.append(paragraph('Sign in to see your balance.'));
     if (state.account?.suspended) content.append(note('Spending and new credits are temporarily restricted pending review.'));
     appendIdentityAction();
     if(state.connected)appendRefresh();
+    if(state.account?.founder_readiness){
+      const review=textNode('button','Commercial readiness','panel-action');
+      review.type='button';
+      review.onclick=async()=>{
+        review.disabled=true;
+        try{
+          const data=await api('readiness');
+          if(!review.isConnected)return;
+          review.replaceWith(textNode('h2','Pre-launch'),paragraph(data.rate),
+            paragraph('Purchases, swaps and issuance are disabled.'),
+            paragraph('Pending orders · '+data.pending+' · Review · '+data.review),
+            paragraph('Paid orders missing matched receipts · '+data.missing_receipts),
+            note('Required before launch · Mainnet mint and authority verification, treasury approval, legal and security clearance, founder approval.'));
+        }catch{if(review.isConnected){review.disabled=false;review.textContent='Readiness unavailable · Retry';}}
+      };
+      content.append(review);
+    }
     if(state.account?.preview_claim_enabled && !state.account.preview_claimed && !state.account.suspended) {
       const claim=textNode('button','Claim 10 test Cash','panel-action');
       claim.type='button';
@@ -244,80 +258,8 @@ function renderPanel(name){
     else appendSandboxTransfers(name);
   } else if (name === 'add') {
 
-    content.append(paragraph('$1.00 USD = 1.00 1AC · No withdrawals or guaranteed redemption.'),note('SOL and USDC estimates only. Real payments are off.'));
-    if(state.connected&&!state.account.suspended)showQuote();
-    if (entryNotice) content.append(note(entryNotice));
-    if (!state.connected) appendIdentityAction();
-
-    if(!state.checkoutEnabled)return;
-    const options = [500, 1000, 2000];
-    // Store only a noncredential request ID and amount in this tab. The
-    // server scopes it to the signed-in account; no tokens are persisted.
-    const scope = state.account?.checkout_scope;
-    const storageKey = typeof scope === 'string' && /^[a-f0-9]{64}$/.test(scope)
-      ? 'oneage.cash.checkout.' + scope : null;
-    let pending = null, storageReady = false;
-    if (storageKey) {
-      try {
-        const saved = sessionStorage.getItem(storageKey);
-        if (saved) {
-          pending = JSON.parse(saved);
-          if (!options.includes(pending?.amount_cents) ||
-              !/^[a-f0-9-]{36}$/i.test(pending?.request_key || ''))
-            throw Error('Invalid saved checkout');
-        }
-        storageReady = true;
-      } catch { content.append(note('Checkout recovery storage is unavailable. Payment is disabled in this tab.')); }
-    }
-    if (pending) content.append(note('Resume your existing test checkout before choosing another amount.'));
-    for (const cents of options) {
-      const button = textNode('button', (pending?.amount_cents === cents ? 'Resume test $' : 'Test $') + amount(cents) + ' · ' + amount(cents) + ' Cash', 'panel-action');
-      button.style.margin = '0 8px 8px 0';
-      button.disabled = !state.connected || !state.checkoutEnabled || !storageReady ||
-        !!state.account?.suspended || (!!pending && pending.amount_cents !== cents);
-      button.addEventListener('click', async () => {
-        if (state.busy || !state.checkoutEnabled || state.account?.checkout_scope !== scope) return;
-        state.busy = true;
-        button.disabled = true;
-        try {
-          const saved = sessionStorage.getItem(storageKey);
-          const request = saved ? JSON.parse(saved) : {amount_cents:cents,request_key:crypto.randomUUID()};
-          if (request.amount_cents !== cents) throw Error('Resume the original checkout amount first.');
-          sessionStorage.setItem(storageKey, JSON.stringify(request));
-          const result = await api('checkout', request);
-          if (state.account?.checkout_scope !== scope) throw Error('Account changed. Resume checkout after signing in again.');
-          if (result.test_mode !== true) throw Error('Unexpected checkout mode');
-          if (['paid','partially_refunded','refunded','expired'].includes(result.state)) {
-            sessionStorage.removeItem(storageKey);
-            entryNotice = '';
-            await loadAccount();
-            if (activePanel === 'add') renderPanel('add');
-            if (activePanel === 'add') content.prepend(note(result.state === 'expired' ? 'The previous checkout expired. Choose an amount to start again.' : 'The original payment has been recorded. Your server balance has been refreshed.'));
-          } else if (result.state === 'processing') {
-            if (activePanel === 'add') {
-              renderPanel('add');
-              content.prepend(note('Payment is awaiting server verification. Resume this checkout to check again.'));
-            }
-          } else {
-            const target = new URL(result.url);
-            if (target.protocol !== 'https:' || target.hostname !== 'checkout.stripe.com') throw Error('Unexpected checkout destination');
-            window.location.assign(target.href);
-            return;
-          }
-        } catch (error) {
-          if (activePanel === 'add') {
-            renderPanel('add');
-            content.prepend(note(error.message));
-          }
-        } finally {
-          state.busy = false;
-          if (button.isConnected) button.disabled = false;
-        }
-      });
-      content.append(button);
-    }
-
-    content.append(note('Stripe test mode only. Never enter real card details.'));
+    content.append(paragraph('Planned rate · $1.00 USD = 1.00 1AC'),
+      note('Purchases and swaps are disabled. Do not send funds.'));
   } else if (name === 'activity') {
     if (!state.account) {
       content.append(note('Sign in to view your transactions.'));
@@ -350,7 +292,7 @@ renderPanel(initialStation);
 async function syncIdentity() {
   // Invalidate an in-flight balance request immediately when identity changes.
   ++accountRevision;
-  state.account = null; state.connected = false; state.checkoutEnabled = false;
+  state.account = null; state.connected = false;
   label.textContent = '—'; caption.textContent = 'Available balance';
   status.classList.remove('connected'); status.textContent = 'Signed out';
   renderPanel(activePanel);
@@ -370,35 +312,3 @@ initializeIdentity().then(async adapter=>{
 }).catch(()=>{authState='unavailable';void syncIdentity();});
 window.addEventListener('pageshow',event=>{if(event.persisted)location.reload();});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible' && window.OneAgeIdentity?.signedIn())void syncIdentity();});
-
-function showQuote(){
-  const units=textNode('select'), asset=textNode('select'), output=paragraph('');
-  units.setAttribute('aria-label','Cash purchase amount');
-  asset.setAttribute('aria-label','Payment asset');
-  for(const n of [1,5,10,25,100])units.add(new Option(n+'.00 1AC · $'+n+'.00',String(n*100)));
-  for(const symbol of ['SOL','USDC'])asset.add(new Option(symbol,symbol));
-  const button=textNode('button','Get estimate','panel-action');
-  output.setAttribute('role','status');
-  content.append(units,asset,button,output);
-  let revision=0;
-  units.onchange=asset.onchange=()=>{revision++;output.textContent='';};
-  async function quote(create){
-    const current=++revision;
-    button.disabled=true;
-    try{
-      const result=await api('estimate',create?{asset:asset.value,cents:Number(units.value),request_id:crypto.randomUUID()}:undefined);
-      if(!result.id||current!==revision||!output.isConnected)return;
-      units.value=String(result.cents);asset.value=result.asset;
-      const end=new Date(result.expires_at);
-      const update=()=>{
-        if(!output.isConnected||current!==revision)return;
-        output.textContent=result.amount+' '+result.asset+' · '+(end>Date.now()?'Estimate locked until '+end.toLocaleTimeString():'Estimate expired')+' · No payment requested';
-        if(end>Date.now())setTimeout(update,1000);
-      };
-      update();
-    }catch{if(current===revision)output.textContent='Estimate unavailable. Try again later.';}
-    finally{button.disabled=false;}
-  }
-  button.onclick=()=>quote(true);
-  quote(false);
-}

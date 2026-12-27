@@ -1,3 +1,5 @@
+import {reconcilePendingTestOrders} from '../solana.mjs';
+import {reviewCash} from '../readiness.mjs';
 import {approved,reserve,receipt} from '../founder-payment.mjs';
 import {routeFor,newReference} from '../solana-pay.mjs';
 import test from 'node:test';
@@ -131,10 +133,27 @@ test('concurrent settlement, exception audit, claim and transfer replay on dispo
         if(method==='getMultipleAccounts')return {value:[
           {owner:token,data:{parsed:{info:{decimals:6,isInitialized:true}}}},
           {owner:token,data:{parsed:{info:{mint,owner:treasury,state:'initialized'}}}}]};
+        if(method==='getSignaturesForAddress')return [{signature:proof}];
         assert.equal(method,'getTransaction');
         return txPilot;
       };
-      await Promise.all(Array.from({length:4},()=>reconcile(db,pilot.id,proof,verify)));
+      const originalMode=process.env.NODE_ENV;
+      try {
+        process.env.NODE_ENV='production';
+        await assert.rejects(reconcilePendingTestOrders(db,verify));
+        process.env.NODE_ENV='test';
+        await assert.rejects(reconcilePendingTestOrders(db));
+        await db.query('UPDATE cash_crypto_orders SET units=1 WHERE id=$1',[pilot.id]);
+        await assert.rejects(reconcile(db,pilot.id,proof,verify),/quote mismatch/);
+        await db.query('UPDATE cash_crypto_orders SET units=1000000 WHERE id=$1',[pilot.id]);
+        const results=await Promise.all(Array.from({length:4},()=>reconcilePendingTestOrders(db,verify)));
+        assert.ok(results.flat().some(x=>x.value?.[0]==='paid'));
+        assert.deepEqual(await reconcilePendingTestOrders(db,verify),[]);
+        assert.equal((await reviewCash(db)).missing_receipts,'0');
+      } finally {
+        if(originalMode===undefined)delete process.env.NODE_ENV;
+        else process.env.NODE_ENV=originalMode;
+      }
       const paid=await receipt(db,'pilot',pilot.id);
       assert.equal(paid.amount,'1.000000');
       assert.equal(paid.signature,proof);
@@ -159,4 +178,17 @@ test('trial requires founder, production isolation, approvals and no test issuan
  for(const k of Object.keys(env))assert(!approved({...env,[k]:''},owner));
  for(const patch of [{CASH_PAYMENT_NETWORK:'devnet'},{CASH_ENABLE_PREVIEW_CLAIMS:'true'},{RAILWAY_ENVIRONMENT_NAME:'staging'}])
    assert(!approved({...env,...patch},owner));
+});
+
+test('reject treasury-funded USDC and token accounts with delegated control',async()=>{
+  const self=transaction(true);
+  self.transaction.message.accountKeys[0]=treasury;
+  assert.equal(classify({...order,asset:'USDC'},sig,self),'destination-or-asset');
+  for(const risk of ['delegate','closeAuthority']){
+    const network=async method=>method==='getGenesisHash'?genesis:{value:[
+      {owner:token,data:{parsed:{info:{decimals:6,isInitialized:true}}}},
+      {owner:token,data:{parsed:{info:{mint,owner:treasury,state:'initialized',[risk]:'unapproved'}}}}
+    ]};
+    await assert.rejects(checkNetwork('USDC',network),/USDC unavailable/);
+  }
 });

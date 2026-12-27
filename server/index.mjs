@@ -6,6 +6,7 @@
  * - Production deployment forbidden pending payment-provider and legal review.
  */
 import {productionConfig} from './production.mjs';
+import {isFounder, reviewCash} from './readiness.mjs';
 import {attachPilot} from './founder-payment.mjs';
 import {attachEstimates} from './quotes.mjs';
 import express from 'express';
@@ -108,6 +109,13 @@ app.get('/api/cash/identity-config', (req, res) => {
   res.json({enabled:true, issuer:authConfig.issuer, clientId:browserClient});
 });
 
+const founder = owner => isFounder(owner, authConfig.issuer, process.env.CASH_FOUNDER_SUBJECT);
+app.get('/api/cash/readiness', identity, async (req,res) => {
+  if (!founder(req.ownerId)) return errorResponse(res,403,'Founder access required.');
+  try { res.json(await reviewCash(pool)); }
+  catch { errorResponse(res,503,'Reconciliation unavailable.'); }
+});
+
 app.get('/api/cash/me', identity, async (req, res) => {
   try {
     const current = await account(req.ownerId);
@@ -118,6 +126,7 @@ app.get('/api/cash/me', identity, async (req, res) => {
     const previewEnabled = process.env.CASH_ENABLE_TRANSFERS==='true' && process.env.CASH_ENABLE_PREVIEW_CLAIMS==='true';
     const previewClaimed = previewEnabled && (await pool.query('SELECT 1 FROM cash_preview_claims WHERE owner_id=$1',[req.ownerId])).rowCount>0;
     res.json({
+      founder_readiness:founder(req.ownerId),
       preview_claim_enabled:previewEnabled,
       preview_claimed:previewClaimed,
       balance_minor: availableMinor(Number(current.balance_minor)),
@@ -380,7 +389,7 @@ app.post('/api/cash/webhook', express.raw({ type: 'application/json', limit: '64
 attachAppCash(app, pool, process.env, authConfig, {account, catalog:redemptionCatalog, redemptionEnabled, checkoutEnabled});
 attachTransfers(app, pool, process.env, {identity,json,account,browserClient});
 attachTreasury(app, pool, process.env, authConfig, json);
-attachEstimates(app,pool,{identity,json,account});
+if(!production)attachEstimates(app,pool,{identity,json,account});
 attachPilot(app,pool,{identity,json});
 attachCashSite(app);
 

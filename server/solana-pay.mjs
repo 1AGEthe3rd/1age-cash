@@ -55,7 +55,7 @@ export function solanaPay({treasury,ata,label}){
     const {value:[m,a]}=await call('getMultipleAccounts',[[mint,ata],{commitment:'finalized',encoding:'jsonParsed'}]);
     const info=a?.data?.parsed?.info;
     if(asset!=='USDC'||m?.owner!==token||m.data.parsed.info.decimals!==6||!m.data.parsed.info.isInitialized||
-      a?.owner!==token||info?.state!=='initialized'||info.mint!==mint||info.owner!==treasury)
+      a?.owner!==token||info?.state!=='initialized'||info.delegate||info.closeAuthority||info.mint!==mint||info.owner!==treasury)
       throw Error('USDC unavailable. Treasury must verify its associated account.');
   }
 
@@ -82,7 +82,7 @@ export function solanaPay({treasury,ata,label}){
     }else{
       const [from,coin,to,owner]=indices;
       if(o.asset!=='USDC'||keys[ix.programIdIndex]!==token||indices.length!==5||keys[coin]!==mint||
-        keys[to]!==ata||from===to||owner>=header.numRequiredSignatures||bytes.length!==10||bytes[0]!==12||bytes[9]!==6)return 'destination-or-asset';
+        keys[to]!==ata||from===to||keys[owner]===treasury||owner>=header.numRequiredSignatures||bytes.length!==10||bytes[0]!==12||bytes[9]!==6)return 'destination-or-asset';
       const balance=rows=>rows.find(b=>b.accountIndex===to&&b.owner===treasury&&b.mint===mint&&b.programId===token&&b.uiTokenAmount.decimals===6);
       const pre=balance(meta.preTokenBalances),post=balance(meta.postTokenBalances);
       if(!pre||!post)return 'token-account';

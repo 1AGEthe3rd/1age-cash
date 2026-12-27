@@ -58,6 +58,14 @@ test('signed Cash API, concurrent account opening, private receipts, expiring co
       return response.json();
     };
     await call('bad','me',undefined,401);
+    await call('bad','readiness',undefined,401);
+    await call(a,'readiness',undefined,403);
+    process.env.CASH_FOUNDER_SUBJECT='account-001';
+    await call(b,'readiness',undefined,403);
+    const report=await call(a,'readiness');
+    assert.equal(report.issuance,false);
+    assert.equal(report.missing_receipts,'0');
+    delete process.env.CASH_FOUNDER_SUBJECT;
     await Promise.all([call(a,'me'),call(a,'me'),call(b,'me')]);
     assert.equal((await db.query('SELECT count(*) FROM cash_accounts')).rows[0].count,'2');
     await call(a,'preview-claim',{},201);
